@@ -1,0 +1,194 @@
+:root {
+  --wallpaper: var(--local-wallpaper, var(--custom-background, url("/moon.jpg")));
+  --clock-zoom: .95;
+}
+
+.home-tools {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  gap: 9px;
+}
+.home-tools button, #appearance button, .clock-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 16px;
+  height: 38px;
+  border-radius: 99px;
+  border: 0;
+  color: white;
+  font-size: 14px;
+  font-weight: 550;
+  text-shadow: var(--text-shadow);
+  cursor: pointer;
+}
+.home-tools svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.home-tools .icon-button { width: 38px; padding: 0; font-size: 17px; }
+
+/* 文字和交互留在 DOM，玻璃画布仅负责按钮下方的光学效果。 */
+.home-tools button, .link-card, .clock-tools button {
+  background: linear-gradient(145deg, #ffffff18, transparent 60%), var(--glass-tint);
+  -webkit-backdrop-filter: blur(var(--fallback-blur, calc(var(--card-blur) / 6))) saturate(125%);
+  backdrop-filter: blur(var(--fallback-blur, calc(var(--card-blur) / 6))) saturate(125%);
+  box-shadow: inset 0 1px 0 var(--line-strong), inset 0 0 0 1px var(--line), 0 4px 14px #0002;
+}
+.has-glass :is(.home-tools button, .link-card, .clock-tools button) {
+  background: linear-gradient(158deg, #ffffff0d, transparent 54%), rgb(6 14 28 / calc(.08 * var(--card-opacity)));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: inset 0 0 0 1px #ffffff26, inset 0 1px 3px #ffffff13, 0 4px 16px #02071826;
+}
+.has-glass :is(.engine-tabs button[aria-pressed="true"], .search-panel button) {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px #ffffff45, 0 2px 6px #060c1e38;
+}
+:is(.home-tools button, .clock-tools button, .link-card):is(:hover, :focus-visible),
+.has-glass .search-panel button:hover {
+  background-color: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--line-strong), 0 4px 16px #02071830;
+}
+
+#appearance {
+  position: fixed;
+  z-index: 8;
+  top: max(20px, env(safe-area-inset-top));
+  right: 20px;
+  width: min(410px, calc(100% - 40px));
+  max-height: calc(100dvh - 40px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  border: 1px solid #ffffff47;
+  border-radius: 28px;
+  padding: 16px;
+  background: rgba(18, 25, 44, .82);
+  -webkit-backdrop-filter: blur(30px) saturate(145%);
+  backdrop-filter: blur(30px) saturate(145%);
+  box-shadow: inset 0 1px #ffffff24, 0 14px 50px #01061866;
+  font-size: 14px;
+}
+#appearance header, #appearance label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+#appearance h2 { margin: 0 5px; font-size: 17px; }
+#appearance section {
+  border-radius: 20px;
+  padding: 16px;
+  margin-top: 14px;
+  border: 1px solid #ffffff26;
+  background: #ffffff0d;
+}
+#appearance h3 { margin: 0; font-size: 15px; }
+#appearance p { margin: 12px 0 0; font-size: 13px; color: #d2dcec; }
+#appearance label { margin-top: 14px; gap: 6px; }
+#appearance input { width: 100%; margin: 0; accent-color: #6ab3ff; cursor: pointer; }
+#appearance output {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  background: #ffffff1c;
+  padding: 2px 9px;
+  border-radius: 30px;
+}
+#appearance button {
+  height: 32px;
+  padding: 0 13px;
+  font-size: 13px;
+  background: #27324dbf;
+  box-shadow: inset 0 0 0 1px #fff3;
+}
+#appearance #closeAppearance { width: 32px; padding: 0; font-size: 20px; }
+#appearance [data-wallpaper] { background: #157ce7; }
+#appearance button:hover { filter: brightness(1.3); }
+#appearance button:disabled, .clock-tools button:disabled { opacity: .5; cursor: default; }
+.wallpaper-preview {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 12px;
+  height: 122px;
+  border-radius: 14px;
+  background: var(--wallpaper) center / cover var(--page);
+  margin-top: 12px;
+}
+#previewClock { margin-top: 12px; }
+#appearanceNotice {
+  position: fixed;
+  left: 50%;
+  bottom: 12%;
+  z-index: 12;
+  transform: translateX(-50%);
+  background: #0e192cf2;
+  padding: 12px 20px;
+  border-radius: 20px;
+  font-size: 14px;
+  text-align: center;
+}
+
+.clock-mode { overflow: hidden; }
+.clock-mode .page-shell { visibility: hidden; }
+#clockView:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: min(4vh, 4vw);
+  padding-bottom: 6vh;
+  text-align: center;
+  text-shadow: var(--text-shadow);
+  user-select: none;
+}
+#clockDate { font-size: clamp(20px, 2.25vw, 48px); font-weight: 550; letter-spacing: .07em; }
+#clockDigits {
+  font-size: calc(min(16vw, 28vh) * var(--clock-zoom));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.06;
+  letter-spacing: -.045em;
+  font-weight: 400;
+  white-space: nowrap;
+}
+#clockView p { margin: 0; font-size: clamp(11px, 1vw, 15px); opacity: .75; }
+.clock-tools {
+  position: absolute;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  background: #0610212b;
+  border-radius: 50px;
+  font-size: 13px;
+}
+.clock-tools button { font-size: 13px; padding: 0 12px; height: 34px; }
+.clock-tools output { min-width: 40px; }
+#toggleFullscreen[hidden] { display: none; }
+
+@media (max-width: 1030px) {
+  .hero { padding: 0; }
+  .home-tools { position: static; order: -3; margin-bottom: 10px; }
+}
+@media (max-width: 480px) {
+  .home-tools, .clock-tools { gap: 5px; }
+  .home-tools button, .clock-tools button { gap: 4px; font-size: 13px; padding: 0 10px; }
+  #appearance { right: 10px; width: calc(100% - 20px); padding: 10px; }
+  #appearance section { padding: 12px; }
+}
+@media (max-width: 360px) {
+  .home-tools button, .clock-tools button { padding: 0 7px; }
+}

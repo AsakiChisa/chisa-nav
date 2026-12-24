@@ -7,9 +7,10 @@
   <meta name="description" content="浅咲的浏览器快速导航主页">
   <title>浅咲导航</title>
   <link rel="stylesheet" href="/css/main.css">
+  <link rel="stylesheet" href="/css/appearance.css">
 </head>
 <body>
-  <div class="background-layer" aria-hidden="true"></div>
+  <div class="background-layer" aria-hidden="true"><canvas id="glassCanvas"></canvas></div>
   <main class="page-shell">
     <header class="hero">
       <div>
@@ -19,6 +20,17 @@
       </div>
       <div class="clock-wrap" aria-label="当前时间">
         <div class="clock" id="clockText">--:--</div>
+      </div>
+      <div class="home-tools">
+        <button id="openClock" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5a1 1 0 0 0-1 1v4m11-5h4a1 1 0 0 1 1 1v4M4 15v4a1 1 0 0 0 1 1h4m6 0h4a1 1 0 0 0 1-1v-4"/></svg>全屏
+        </button>
+        <button type="button" data-wallpaper>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 5-4 3 2 4-5 5 6"/></svg>壁纸
+        </button>
+        <button id="openAppearance" type="button" aria-controls="appearance" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>调节
+        </button>
         <button class="icon-button" id="themeButton" type="button" aria-label="切换主题" title="切换主题">◐</button>
       </div>
     </header>
@@ -57,6 +69,49 @@
       <a href="/admin/" rel="nofollow">管理后台</a>
     </footer>
   </main>
+
+  <input type="file" id="wallpaperFile" accept="image/jpeg,image/png,image/webp,image/avif" hidden>
+  <aside id="appearance" aria-labelledby="appearanceTitle" hidden>
+    <header>
+      <h2 id="appearanceTitle">外观与控制中心</h2>
+      <button id="closeAppearance" type="button" aria-label="关闭调节">×</button>
+    </header>
+    <section>
+      <h3>静态壁纸</h3>
+      <div class="wallpaper-preview">
+        <button type="button" data-wallpaper>更换图片</button>
+        <button type="button" id="restoreWallpaper">恢复默认</button>
+      </div>
+      <p>可拖入图片，仅保存在当前浏览器。</p>
+      <label>壁纸压暗 <output for="dim"></output><input id="dim" type="range" min="0" max="85" value="28"></label>
+    </section>
+    <section>
+      <h3>按钮 · 液态玻璃</h3>
+      <p id="glassStatus" hidden>当前使用兼容样式，可更换本地图片或检查 WebGL2 支持。</p>
+      <label>边缘折射 <output for="bend"></output><input id="bend" type="range" value="55"></label>
+      <label>磨砂程度 <output for="frost"></output><input id="frost" type="range" value="8"></label>
+      <label>高光强度 <output for="shine"></output><input id="shine" type="range" value="50"></label>
+    </section>
+    <section>
+      <h3>全屏时钟</h3>
+      <label>数字大小 <output for="zoom"></output><input id="zoom" type="range" min="50" max="130" step="5" value="95"></label>
+      <button id="previewClock" type="button">预览时钟</button>
+    </section>
+  </aside>
+  <section id="clockView" aria-label="全屏时钟" hidden>
+    <div id="clockDate"></div>
+    <time id="clockDigits"></time>
+    <p>单击空白或按 Esc 返回 · 鼠标中键切换全屏</p>
+    <div class="clock-tools">
+      <button id="zoomOut" type="button" aria-label="缩小时钟">−</button>
+      <output for="zoom" id="clockScale"></output>
+      <button id="zoomIn" type="button" aria-label="放大时钟">＋</button>
+      <button type="button" data-wallpaper>换壁纸</button>
+      <button id="toggleFullscreen" type="button">全屏</button>
+      <button id="exitClock" type="button">返回</button>
+    </div>
+  </section>
+  <div id="appearanceNotice" role="status" hidden></div>
 
   <template id="linkCardTemplate">
     <a class="link-card">

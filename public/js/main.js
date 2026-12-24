@@ -613,6 +613,7 @@ document.addEventListener("pointerdown", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
+  if (document.body.classList.contains("clock-mode") || document.querySelector("#appearance:not([hidden])")) return;
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
   const target = document.activeElement;
   if (target?.isContentEditable || target?.closest('input, textarea, select, [role="textbox"]')) return;
@@ -639,6 +640,8 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
 
 setupEngineTabs();
 setInterval(updateClock, 30_000);
-loadNavigation();
+loadNavigation().then(() => import("./appearance.js"))
+  .then(({ setupAppearance }) => setupAppearance(state.settings))
+  .catch((error) => console.warn("外观控件初始化失败", error));
 
 setupGlassHighlight();

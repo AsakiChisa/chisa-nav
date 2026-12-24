@@ -38,54 +38,6 @@ const themeButton = document.querySelector("#themeButton");
 let suggestionTimer = null;
 let suggestionController = null;
 
-// 整页共用一个柔光层。只移动渐变，不改动面板的模糊或壁纸。
-function setupGlassHighlight() {
-  const enabled = window.matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
-  const shell = document.querySelector(".page-shell");
-  const layer = document.createElement("span");
-  const spot = document.createElement("span");
-  layer.setAttribute("aria-hidden", "true");
-  layer.style.cssText = "position:absolute;inset:0;z-index:-1;overflow:hidden;border-radius:inherit;pointer-events:none";
-  spot.style.cssText = "position:absolute;left:0;top:0;width:270px;height:270px;background:radial-gradient(closest-side,rgb(235,246,255),transparent)";
-  layer.append(spot);
-  let frame = 0;
-  let x, y;
-
-  function clear() {
-    if (frame) cancelAnimationFrame(frame);
-    frame = 0;
-    layer.remove();
-  }
-
-  function followPointer(event) {
-    if (!enabled.matches || event.pointerType !== "mouse") return;
-    const panel = event.target.closest(".glass, .dashboard-link-list");
-    if (!panel || suggestionPanel.contains(event.target)) return clear();
-    if (layer.parentElement !== panel) panel.append(layer);
-    x = event.clientX;
-    y = event.clientY;
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      const rect = layer.getBoundingClientRect();
-      spot.style.transform = `translate(${x - rect.left - 135}px, ${y - rect.top - 135}px)`;
-    });
-  }
-  shell.addEventListener("pointerleave", clear);
-  window.addEventListener("scroll", clear, { passive: true });
-  enabled.addEventListener("change", clear);
-
-  return function setGlowStrength(percent) {
-    spot.style.opacity = percent / 100;
-    if (percent > 0) {
-      shell.addEventListener("pointermove", followPointer, { passive: true });
-    } else {
-      shell.removeEventListener("pointermove", followPointer);
-      clear();
-    }
-  };
-}
-
 function applyTheme(theme) {
   const requested = ["auto", "light", "dark"].includes(theme) ? theme : "auto";
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -720,5 +672,5 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
 setupEngineTabs();
 setInterval(updateClock, 30_000);
 loadNavigation().then(() => import("./appearance.js"))
-  .then(({ setupAppearance }) => setupAppearance(state.settings, setupGlassHighlight()))
+  .then(({ setupAppearance }) => setupAppearance(state.settings))
   .catch((error) => console.warn("外观控件初始化失败", error));

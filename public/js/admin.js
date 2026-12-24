@@ -14,6 +14,59 @@ const dashboardView = document.querySelector("#dashboardView");
 const groupDialog = document.querySelector("#groupDialog");
 const linkDialog = document.querySelector("#linkDialog");
 const whitelistDialog = document.querySelector("#whitelistDialog");
+const authHint = document.querySelector("#authHint");
+const sidebar = document.querySelector("#sidebar");
+const menuButton = document.querySelector("#mobileMenuButton");
+const darkMode = window.matchMedia("(prefers-color-scheme: dark)");
+let setGlowStrength;
+
+// 本机偏好只用于展示，不覆盖外观表单中要保存的站点默认值。
+function applyAppearance() {
+  const { settings } = state;
+  const root = document.documentElement;
+  let theme = settings.default_theme;
+  let dim = null;
+  let blur = settings.card_blur ?? 18;
+  let opacity = Math.round((settings.card_opacity ?? .78) * 100);
+  let glow = 25;
+  try {
+    const saved = (name) => localStorage.getItem("chisa-nav-appearance-" + name);
+    theme = localStorage.getItem("chisa-nav-theme") || theme;
+    dim = saved("dim");
+    blur = saved("blur") ?? blur;
+    opacity = saved("opacity") ?? opacity;
+    glow = saved("glow") ?? glow;
+  } catch (error) {
+    console.warn("无法读取本机外观，使用站点设置", error);
+  }
+  const dark = theme === "dark" || (theme !== "light" && darkMode.matches);
+  const title = settings.site_title || "浅咲导航";
+  document.title = title + " · 管理后台";
+  sidebar.querySelector(".sidebar-brand strong").textContent = title;
+  root.dataset.theme = dark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#060b14" : "#172334";
+  const clamp = (value, max) => Math.min(max, Math.max(0, Number(value) || 0));
+  root.style.setProperty("--card-blur", clamp(blur, 40) + "px");
+  root.style.setProperty("--card-opacity", clamp(opacity, 100) / 100);
+  root.style.setProperty("--wallpaper-dim", dim === null ? "" : "rgb(4 10 22 / " + clamp(dim, 85) + "%)");
+  root.style.setProperty("--custom-background", settings.background_url ? `url(${JSON.stringify(settings.background_url)})` : "");
+  setGlowStrength?.(clamp(glow, 100));
+}
+
+function setupAdminAppearance() {
+  applyAppearance();
+  darkMode.addEventListener("change", applyAppearance);
+  window.addEventListener("storage", (event) => {
+    if (!event.key || event.key === "chisa-nav-theme" || event.key.startsWith("chisa-nav-appearance-")) applyAppearance();
+  });
+  // 独立加载，浏览器禁用图片存储时仍可登录。
+  import("./appearance.js").then(async ({ setupGlassHighlight, wallpaperStore }) => {
+    setGlowStrength = setupGlassHighlight(document.body, ".auth-card, .sidebar, .stat-card, .panel, .modal");
+    applyAppearance();
+    const blob = await wallpaperStore();
+    if (blob) document.documentElement.style.setProperty("--local-wallpaper", `url("${URL.createObjectURL(blob)}")`);
+  }).catch((error) => console.warn("无法加载本机外观", error));
+}
 
 async function api(path, options = {}) {
   const config = {
@@ -79,12 +132,20 @@ async function initialize() {
 async function showAuth() {
   authView.hidden = false;
   dashboardView.hidden = true;
+  toggleMenu(false);
+  authHint.classList.remove("error");
+  api("/api/navigation").then(({ settings }) => {
+    if (authView.hidden) return;
+    state.settings = settings || {};
+    applyAppearance();
+  }).catch((error) => console.warn("无法读取站点外观", error));
   try {
     const result = await api("/api/admin/setup-status");
     state.needsSetup = Boolean(result.needsSetup);
   } catch (error) {
     state.needsSetup = false;
-    document.querySelector("#authHint").textContent = error.message;
+    authHint.classList.add("error");
+    authHint.textContent = error.message;
   }
 
   document.querySelector("#bootstrapField").hidden = !state.needsSetup;
@@ -94,9 +155,11 @@ async function showAuth() {
     : "登录后管理分组、网址和首页外观。";
   document.querySelector("#authSubmit").textContent = state.needsSetup ? "创建管理员" : "登录";
   document.querySelector("#authPassword").autocomplete = state.needsSetup ? "new-password" : "current-password";
-  document.querySelector("#authHint").textContent = state.needsSetup
-    ? "密码至少 8 位，并同时包含字母和数字。"
-    : "连续输错 3 次会暂时封禁当前 IP。";
+  if (!authHint.classList.contains("error")) {
+    authHint.textContent = state.needsSetup
+      ? "密码至少 8 位，并同时包含字母和数字。"
+      : "连续输错 3 次会暂时封禁当前 IP。";
+  }
 }
 
 async function enterDashboard() {
@@ -201,6 +264,7 @@ function renderLinks() {
 }
 
 function renderSettings() {
+  applyAppearance();
   const form = document.querySelector("#settingsForm");
   for (const [key, value] of Object.entries(state.settings)) {
     const field = form.elements.namedItem(key);
@@ -263,7 +327,8 @@ function goPage(name) {
   };
   document.querySelector("#pageTitle").textContent = labels[name][0];
   document.querySelector("#pageSubtitle").textContent = labels[name][1];
-  document.querySelector(".sidebar").classList.remove("open");
+  toggleMenu(false);
+  window.scrollTo(0, 0);
 }
 
 function openGroupDialog(group = null) {
@@ -362,7 +427,8 @@ document.querySelector("#authForm").addEventListener("submit", async (event) => 
   event.preventDefault();
   const button = document.querySelector("#authSubmit");
   button.disabled = true;
-  document.querySelector("#authHint").textContent = "正在处理…";
+  authHint.classList.remove("error");
+  authHint.textContent = "正在处理…";
   try {
     const body = {
       username: document.querySelector("#authUsername").value,
@@ -385,7 +451,8 @@ document.querySelector("#authForm").addEventListener("submit", async (event) => 
   } catch (error) {
     let message = error.message;
     if (error.data?.blockedUntil) message += `，解封时间：${formatDate(error.data.blockedUntil)}`;
-    document.querySelector("#authHint").textContent = message;
+    authHint.classList.add("error");
+    authHint.textContent = message;
   } finally {
     button.disabled = false;
   }
@@ -402,7 +469,19 @@ document.querySelector("#sidebarNav").addEventListener("click", (event) => {
   if (button) goPage(button.dataset.page);
 });
 document.querySelectorAll("[data-go-page]").forEach((button) => button.addEventListener("click", () => goPage(button.dataset.goPage)));
-document.querySelector("#mobileMenuButton").addEventListener("click", () => document.querySelector(".sidebar").classList.toggle("open"));
+function toggleMenu(open) {
+  sidebar.classList.toggle("open", open);
+  menuButton.setAttribute("aria-expanded", String(open));
+  document.querySelector(".main-area").inert = open;
+  if (open) sidebar.querySelector(".active").focus();
+  else if (sidebar.contains(document.activeElement) && menuButton.offsetWidth) menuButton.focus();
+}
+menuButton.addEventListener("click", () => toggleMenu(true));
+window.matchMedia("(max-width: 820px)").addEventListener("change", () => toggleMenu(false));
+document.querySelector(".menu-backdrop").addEventListener("click", () => toggleMenu(false));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && sidebar.classList.contains("open")) toggleMenu(false);
+});
 
 document.querySelector("#addGroupButton").addEventListener("click", () => openGroupDialog());
 document.querySelector("#addLinkButton").addEventListener("click", () => openLinkDialog());
@@ -530,4 +609,5 @@ document.querySelector("#importButton").addEventListener("click", async () => {
   } catch (error) { toast(error.message || "备份文件格式不正确", "error"); }
 });
 
+setupAdminAppearance();
 initialize();

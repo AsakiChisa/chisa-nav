@@ -1,5 +1,4 @@
 :root {
-  --wallpaper: var(--local-wallpaper, var(--custom-background, url("/moon.jpg")));
   --clock-zoom: .95;
 }
 

@@ -13,7 +13,7 @@ function notify(message) {
 }
 
 // 只保留当前图片。等事务提交后再替换页面背景，避免刷新后与预览不一致。
-function wallpaperStore(value) {
+export function wallpaperStore(value) {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open("chisa-nav-wallpaper", 1);
     open.onupgradeneeded = () => open.result.createObjectStore("images");
@@ -196,7 +196,55 @@ function setupClock() {
   });
 }
 
-export function setupAppearance(settings, setGlowStrength) {
+// 整页共用一个柔光层。只移动渐变，不改动面板的模糊或壁纸。
+export function setupGlassHighlight(shell, selector) {
+  const enabled = window.matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+  const layer = document.createElement("span");
+  const spot = document.createElement("span");
+  layer.setAttribute("aria-hidden", "true");
+  layer.style.cssText = "position:absolute;inset:0;z-index:-1;overflow:hidden;border-radius:inherit;pointer-events:none";
+  spot.style.cssText = "position:absolute;left:0;top:0;width:270px;height:270px;background:radial-gradient(closest-side,rgb(235,246,255),transparent)";
+  layer.append(spot);
+  let frame = 0;
+  let x, y;
+
+  function clear() {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    layer.remove();
+  }
+
+  function followPointer(event) {
+    if (!enabled.matches || event.pointerType !== "mouse") return;
+    const panel = event.target.closest(selector);
+    if (!panel || event.target.closest(".suggestion-panel")) return clear();
+    if (layer.parentElement !== panel) panel.append(layer);
+    x = event.clientX;
+    y = event.clientY;
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const rect = layer.getBoundingClientRect();
+      spot.style.transform = `translate(${x - rect.left - 135}px, ${y - rect.top - 135}px)`;
+    });
+  }
+  shell.addEventListener("pointerleave", clear);
+  window.addEventListener("scroll", clear, { passive: true });
+  enabled.addEventListener("change", clear);
+
+  return function setGlowStrength(percent) {
+    spot.style.opacity = percent / 100;
+    if (percent > 0) {
+      shell.addEventListener("pointermove", followPointer, { passive: true });
+    } else {
+      shell.removeEventListener("pointermove", followPointer);
+      clear();
+    }
+  };
+}
+
+export function setupAppearance(settings) {
+  const setGlowStrength = setupGlassHighlight(document.querySelector(".page-shell"), ".glass, .dashboard-link-list");
   byId("openAppearance").addEventListener("click", () => toggleDrawer(drawer.hidden));
   byId("closeAppearance").addEventListener("click", () => toggleDrawer(false));
   document.addEventListener("pointerdown", (event) => {

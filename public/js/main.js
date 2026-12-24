@@ -230,7 +230,23 @@ function preferredEngine() {
   return [saved, state.settings.default_search_engine].find((key) => Object.hasOwn(searchEngines, key)) || "google";
 }
 
-function selectEngine(key) {
+function positionEngineIndicator(animate = false) {
+  const selected = engineTabs.querySelector('[aria-pressed="true"]');
+  if (!selected) return;
+  const slide = animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const left = selected.offsetLeft;
+  const width = selected.offsetWidth;
+  const viewport = engineTabs.clientWidth;
+  const overflow = engineTabs.scrollWidth > viewport;
+  engineTabs.classList.toggle("is-sliding", slide);
+  engineTabs.style.setProperty("--engine-x", left + "px");
+  engineTabs.style.setProperty("--engine-width", width + "px");
+  if (overflow) {
+    engineTabs.scrollTo({ left: left - (viewport - width) / 2, behavior: slide ? "smooth" : "instant" });
+  }
+}
+
+function selectEngine(key, animate = false) {
   dismissSuggestions();
   if (state.searchEngine === "site" && key !== "site") searchInput.value = "";
   state.searchEngine = key;
@@ -238,26 +254,54 @@ function selectEngine(key) {
   for (const button of engineTabs.children) {
     button.setAttribute("aria-pressed", String(button.value === key));
   }
-  const selected = engineTabs.querySelector('[aria-pressed="true"]');
-  engineTabs.scrollLeft = selected.offsetLeft - (engineTabs.clientWidth - selected.offsetWidth) / 2;
+  positionEngineIndicator(animate);
   searchInput.placeholder = key === "site" ? "搜索站内收藏…" : `${searchEngines[key].name} 搜索…`;
 }
 
 function setupEngineTabs() {
+  function activate(key, focusSearch) {
+    selectEngine(key, true);
+    localStorage.setItem("chisa-nav-search-engine", key);
+    if (document.activeElement === searchInput) scheduleSuggestions();
+    else if (focusSearch) searchInput.focus();
+  }
+
+  let gesture;
+  let suppressClick = false;
   for (const [key, engine] of Object.entries(searchEngines)) {
     const button = document.createElement("button");
     button.type = "button";
     button.value = key;
     button.textContent = engine.name;
-    button.addEventListener("click", () => {
-      selectEngine(key);
-      localStorage.setItem("chisa-nav-search-engine", key);
-      if (document.activeElement === searchInput) scheduleSuggestions();
-      else searchInput.focus();
+    button.addEventListener("click", (event) => {
+      // 滑动松手后浏览器可能补发 click，键盘激活仍然有效。
+      if (suppressClick && event.detail > 0) return;
+      activate(key, true);
     });
     engineTabs.append(button);
   }
   selectEngine(preferredEngine());
+  new ResizeObserver(() => positionEngineIndicator()).observe(engineTabs);
+
+  engineTabs.addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressClick = false;
+    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    event.target.setPointerCapture(event.pointerId);
+  });
+  engineTabs.addEventListener("pointercancel", () => { gesture = null; });
+  engineTabs.addEventListener("pointerup", (event) => {
+    if (gesture?.id !== event.pointerId) return;
+    const dx = event.clientX - gesture.x;
+    const dy = event.clientY - gesture.y;
+    gesture = null;
+    // 指针捕获会让拖出按钮后的松手也产生点击，避免误选起点。
+    suppressClick = Math.hypot(dx, dy) > 10;
+    if (Math.abs(dx) < 32 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const keys = Object.keys(searchEngines);
+    const next = keys[keys.indexOf(state.searchEngine) + (dx < 0 ? 1 : -1)];
+    if (next) activate(next, false);
+  });
 }
 
 function applySettings() {

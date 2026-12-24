@@ -30,6 +30,21 @@
   --background-overlay: rgba(3, 7, 15, .38);
 }
 
+/* 底色滑块每步 1%。49% 及以下启用白字和阴影，50% 起使用主题色。 */
+:root {
+  --low-tint: clamp(0, (0.5 - var(--card-opacity)) * 100, 1);
+  --panel-ink: var(--ink);
+  --panel-muted: var(--muted);
+  --panel-shadow: 0 0 2px rgb(0 6 17 / var(--low-tint)),
+    0 1px 4px rgb(0 6 17 / calc(.9 * var(--low-tint)));
+}
+@supports (color: color-mix(in srgb, black, white)) {
+  :root {
+    --panel-ink: color-mix(in srgb, var(--ink), white calc(100% * var(--low-tint)));
+    --panel-muted: color-mix(in srgb, var(--muted), #f1f6ff calc(100% * var(--low-tint)));
+  }
+}
+
 * { box-sizing: border-box; }
 html { min-height: 100%; background: var(--page); }
 body {
@@ -123,17 +138,23 @@ h1 {
   background: transparent;
   font-size: 14px;
 }
-.search-panel input { width: 100%; padding: 0 16px; }
-.search-panel input::placeholder { color: var(--muted); opacity: 1; }
+.search-panel input { width: 100%; padding: 0 16px; color: var(--panel-ink); }
+.search-panel input::placeholder { color: var(--panel-muted); opacity: 1; }
 .search-panel button {
   padding: 0 20px;
   font-weight: 650;
   cursor: pointer;
 }
-.search-panel button, .engine-tabs button[aria-pressed="true"] {
+.search-panel button, .engine-tabs::before {
   color: var(--ink);
   background: var(--selected);
   box-shadow: inset 0 1px 0 var(--line-strong), inset 0 0 0 1px var(--line), 0 1px 4px rgba(3, 10, 22, .16);
+}
+/* 浅色主题的选中胶囊、搜索按钮和历史下拉框自带浅底，保留深色文字。 */
+.search-panel input, .engine-tabs button[aria-pressed="false"],
+:root[data-theme="dark"] :is(.search-panel button, .engine-tabs button[aria-pressed="true"]),
+.link-copy, .link-arrow {
+  text-shadow: var(--panel-shadow);
 }
 .search-panel button:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .search-panel input:focus-visible { outline: none; }
@@ -148,6 +169,7 @@ h1 {
   border-radius: 99px;
 }
 .engine-tabs {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 1px;
@@ -155,27 +177,44 @@ h1 {
   padding: 4px;
   border-radius: inherit;
   scrollbar-width: none;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+/* 胶囊和按钮共用滚动坐标，文字保持原位。 */
+.engine-tabs::before {
+  content: "";
+  position: absolute;
+  inset: 4px auto 4px 0;
+  width: var(--engine-width, 0px);
+  transform: translateX(var(--engine-x, 0px));
+  border-radius: inherit;
+  pointer-events: none;
+}
+.engine-tabs.is-sliding::before {
+  transition: transform .22s cubic-bezier(.2, .75, .25, 1), width .22s cubic-bezier(.2, .75, .25, 1);
 }
 .engine-tabs::-webkit-scrollbar { display: none; }
 .engine-tabs button {
+  position: relative;
   flex: 0 0 auto;
   padding: 7px 12px;
   border: 0;
   border-radius: 99px;
-  color: var(--muted);
+  color: var(--panel-muted);
   background: transparent;
   cursor: pointer;
   transition: color .15s ease, background-color .15s ease;
   font-size: 13px;
+  font-weight: 600;
   line-height: 18px;
   white-space: nowrap;
 }
 .engine-tabs button[aria-pressed="false"]:hover,
 .link-card:hover, .link-card:focus-visible {
-  color: var(--ink);
+  color: var(--panel-ink);
   background: var(--surface-hover);
 }
-.engine-tabs button[aria-pressed="true"] { font-weight: 700; }
+.engine-tabs button[aria-pressed="true"] { color: var(--ink); }
 
 .navigation-root { position: relative; z-index: 1; width: 100%; margin-top: 25px; }
 .dashboard-grid {
@@ -249,14 +288,14 @@ h1 {
 .link-icon-fallback { display: none; color: #365f9d; font-size: 16px; font-weight: 800; }
 .link-icon-wrap.is-fallback .link-icon { display: none; }
 .link-icon-wrap.is-fallback .link-icon-fallback { display: block; }
-.link-copy { min-width: 0; }
+.link-copy { min-width: 0; color: var(--panel-ink); }
 .link-title,
 .link-description { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link-title { font-size: 14px; font-weight: 650; }
-.link-description { margin-top: 3px; color: var(--muted); font-size: 11px; }
+.link-description { margin-top: 3px; color: var(--panel-muted); font-size: 12px; font-weight: 500; }
 .link-group-tag { display: none !important; }
 .link-arrow {
-  color: var(--muted);
+  color: var(--panel-muted);
   font-size: 14px;
   opacity: 0;
   transform: translateX(-2px);
@@ -268,14 +307,15 @@ h1 {
 .empty-state,
 .error-card {
   padding: 28px;
-  color: var(--muted);
+  color: var(--panel-muted);
+  text-shadow: var(--panel-shadow);
   background: rgba(var(--surface-rgb), var(--card-opacity));
   border: 1px solid var(--line);
   border-radius: 22px;
   text-align: center;
   overflow-wrap: anywhere;
 }
-.error-card { color: var(--ink); }
+.error-card { color: var(--panel-ink); }
 
 footer {
   display: flex;

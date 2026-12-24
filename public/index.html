@@ -10,6 +10,9 @@
 </head>
 <body>
   <div class="background-layer" aria-hidden="true"></div>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs id="glassFilters"></defs>
+  </svg>
   <main class="page-shell">
     <header class="hero">
       <div>
@@ -24,10 +27,10 @@
     </header>
 
     <section aria-label="搜索">
-      <div class="category-bar">
-        <div id="engineTabs" class="category-tabs engine-tabs" role="group" aria-label="搜索引擎"></div>
+      <div class="engine-bar glass">
+        <div id="engineTabs" class="engine-tabs" role="group" aria-label="搜索引擎"></div>
       </div>
-      <form class="search-panel" id="searchForm" autocomplete="off">
+      <form class="search-panel glass" id="searchForm" autocomplete="off">
         <div class="search-input-wrap" id="searchInputWrap">
           <input
             id="searchInput"
@@ -39,16 +42,14 @@
             aria-expanded="false"
             aria-controls="suggestionList"
           >
-          <ul id="suggestionList" class="suggestion-list" role="listbox" hidden></ul>
+          <div class="suggestion-panel" id="suggestionPanel" hidden>
+            <ul id="suggestionList" class="suggestion-list" role="listbox"></ul>
+          </div>
           <span id="suggestionStatus" class="sr-only" aria-live="polite"></span>
         </div>
         <button type="submit">搜索</button>
       </form>
     </section>
-
-    <nav id="categoryBar" class="category-bar" aria-label="导航分类" hidden>
-      <div id="categoryTabs" class="category-tabs" role="tablist" aria-label="网站分类"></div>
-    </nav>
 
     <section id="navigationRoot" class="navigation-root" aria-live="polite">
       <div class="loading-card">正在加载导航内容…</div>

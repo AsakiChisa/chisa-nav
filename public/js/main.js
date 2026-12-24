@@ -11,63 +11,121 @@ const searchEngines = {
 const SEARCH_HISTORY_KEY = "chisa-nav-search-history-v1";
 const MAX_SEARCH_HISTORY = 40;
 const MAX_SUGGESTIONS = 10;
-const SUGGEST_DEBOUNCE_MS = 180;
+const SUGGEST_DEBOUNCE_MS = 90;
+const GOOGLE_FALLBACK_MS = 500;
+const suggestionCache = new Map();
 
 const state = {
   settings: {},
   groups: [],
   links: [],
+  navigationQuery: "",
   suggestions: [],
   activeSuggestionIndex: -1,
-  suggestionRequestId: 0,
   searchEngine: "google",
-  activeCategory: localStorage.getItem("chisa-nav-active-category") || "all",
 };
 
 const root = document.documentElement;
 const navigationRoot = document.querySelector("#navigationRoot");
-const categoryBar = document.querySelector("#categoryBar");
-const categoryTabs = document.querySelector("#categoryTabs");
 const searchForm = document.querySelector("#searchForm");
 const searchInput = document.querySelector("#searchInput");
 const engineTabs = document.querySelector("#engineTabs");
 const searchInputWrap = document.querySelector("#searchInputWrap");
+const suggestionPanel = document.querySelector("#suggestionPanel");
 const suggestionList = document.querySelector("#suggestionList");
 const suggestionStatus = document.querySelector("#suggestionStatus");
 const themeButton = document.querySelector("#themeButton");
 let suggestionTimer = null;
+let suggestionController = null;
 
-// 共用一张位移图。红、绿通道分别控制横纵采样，中心不偏移，边缘向内折射。
-function setupGlassFilter() {
-  if (!CSS.supports("backdrop-filter", "url(#glass-refraction)")) return;
-
+// 用圆角矩形的法线决定采样方向。中心保持中性灰，只有弧面向内折射壁纸。
+function createGlassMap(width, height, radius) {
   const map = document.createElement("canvas");
-  map.width = 512;
-  map.height = 128;
+  // 位移变化平滑，半分辨率足够；限制超长收藏分组的画布大小。
+  map.width = Math.min(1024, Math.ceil(width / 2));
+  map.height = Math.min(1024, Math.ceil(height / 2));
   const context = map.getContext("2d");
-  if (!context) return;
+  if (!context) throw new Error("无法创建玻璃位移图");
   const pixels = context.createImageData(map.width, map.height);
-  function displacement(distance) {
-    const t = Math.max(0, 1 - distance / 14);
-    return 128 * t * t;
-  }
+  const bevel = Math.min(15, radius * .8);
+  const halfWidth = width / 2 - radius;
+  const halfHeight = height / 2 - radius;
+
   for (let y = 0; y < map.height; y++) {
+    const py = (y + .5) * height / map.height - height / 2;
+    const dy = py - Math.max(-halfHeight, Math.min(halfHeight, py));
     for (let x = 0; x < map.width; x++) {
+      const px = (x + .5) * width / map.width - width / 2;
+      const dx = px - Math.max(-halfWidth, Math.min(halfWidth, px));
+      const length = Math.sqrt(dx * dx + dy * dy);
+      const depth = Math.max(0, radius - length);
+      // 余弦曲线让折射在内沿平滑归零，避免硬折线。
+      const shift = depth < bevel ? 63 * (1 + Math.cos(Math.PI * depth / bevel)) / length : 0;
       const i = (y * map.width + x) * 4;
-      pixels.data[i] = 128 + displacement(x) - displacement(map.width - 1 - x);
-      pixels.data[i + 1] = 128 + displacement(y) - displacement(map.height - 1 - y);
+      pixels.data[i] = 128 - dx * shift;
+      pixels.data[i + 1] = 128 - dy * shift;
       pixels.data[i + 3] = 255;
     }
   }
   context.putImageData(pixels, 0, 0);
-  document.body.insertAdjacentHTML("afterbegin", `
-    <svg width="0" height="0" aria-hidden="true" style="position:absolute">
-      <filter id="glass-refraction" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
-        <feImage href="${map.toDataURL()}" width="100%" height="100%" preserveAspectRatio="none" result="map"/>
-        <feDisplacementMap in="SourceGraphic" in2="map" scale="28" xChannelSelector="R" yChannelSelector="G"/>
-      </filter>
-    </svg>`);
-  root.style.setProperty("--refraction", "url(#glass-refraction)");
+  return map.toDataURL();
+}
+
+const glassFilters = document.querySelector("#glassFilters");
+function refreshGlassFilters() {
+  const used = new Set();
+  for (const panel of document.querySelectorAll(".glass")) {
+    const width = panel.offsetWidth;
+    const height = panel.offsetHeight;
+    if (!width || !height) continue;
+    const radius = Math.min(width / 2, height / 2, parseFloat(getComputedStyle(panel).borderTopLeftRadius));
+    const id = `lens-${width}-${height}-${radius * 2}`;
+    if (!document.getElementById(id)) {
+      const map = createGlassMap(width, height, radius);
+      glassFilters.insertAdjacentHTML("beforeend", `
+        <filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+          <feImage href="${map}" width="100%" height="100%" preserveAspectRatio="none" result="map"/>
+          <feDisplacementMap in="SourceGraphic" in2="map" scale="26" xChannelSelector="R" yChannelSelector="G"/>
+        </filter>`);
+    }
+    used.add(id);
+    panel.style.setProperty("--refraction", `url(#${id})`);
+  }
+  // 同尺寸面板共用滤镜，窗口缩放或站内筛选后释放旧位移图。
+  for (const filter of [...glassFilters.children]) {
+    if (!used.has(filter.id)) filter.remove();
+  }
+}
+
+let glassObserver;
+function observeGlass() {
+  if (!glassObserver) return;
+  glassObserver.disconnect();
+  document.querySelectorAll(".glass").forEach((panel) => glassObserver.observe(panel));
+}
+
+function setupGlassFilter() {
+  if (window.matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)").matches) {
+    document.addEventListener("pointermove", (event) => {
+      const panel = event.target.closest(".glass");
+      if (!panel || suggestionPanel.contains(event.target)) return;
+      const rect = panel.getBoundingClientRect();
+      panel.style.setProperty("--light-x", `${event.clientX - rect.left}px`);
+      panel.style.setProperty("--light-y", `${event.clientY - rect.top}px`);
+    }, { passive: true });
+  }
+
+  if (!window.ResizeObserver || !CSS.supports("backdrop-filter", "url(#lens)")) return;
+  glassObserver = new ResizeObserver(() => {
+    try {
+      refreshGlassFilters();
+    } catch (error) {
+      glassObserver.disconnect();
+      glassObserver = null;
+      console.warn("无法生成折射效果，已保留基础玻璃样式", error);
+    }
+  });
+  observeGlass();
 }
 
 function applyTheme(theme) {
@@ -125,71 +183,10 @@ function faviconFor(link) {
   }
 }
 
-function visibleGroupsWithLinks() {
-  return state.groups.filter((group) =>
-    state.links.some((link) => Number(link.group_id) === Number(group.id)),
-  );
-}
-
-function categoryKey(groupId) {
-  return `group:${Number(groupId)}`;
-}
-
 function displayGroupName(group) {
   const name = String(group?.name || "").trim();
   if (["常用网站", "常用网址", "常用链接"].includes(name)) return "常用";
   return name || "未命名";
-}
-
-function resolveActiveCategory(groups) {
-  const valid = new Set(["all", ...groups.map((group) => categoryKey(group.id))]);
-  if (!valid.has(state.activeCategory)) state.activeCategory = "all";
-}
-
-function renderCategoryTabs() {
-  const groups = visibleGroupsWithLinks();
-  resolveActiveCategory(groups);
-  categoryTabs.innerHTML = "";
-
-  if (!groups.length) {
-    categoryBar.hidden = true;
-    return;
-  }
-
-  const items = [
-    { key: "all", label: "全部", count: state.links.length },
-    ...groups.map((group) => ({
-      key: categoryKey(group.id),
-      label: displayGroupName(group),
-      count: state.links.filter((link) => Number(link.group_id) === Number(group.id)).length,
-    })),
-  ];
-
-  for (const item of items) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "category-tab";
-    button.dataset.category = item.key;
-    button.setAttribute("role", "tab");
-    const active = item.key === state.activeCategory;
-    button.classList.toggle("is-active", active);
-    button.setAttribute("aria-selected", active ? "true" : "false");
-    button.innerHTML = `<span>${escapeHtml(item.label)}</span><small>${item.count}</small>`;
-    button.addEventListener("click", () => {
-      state.activeCategory = item.key;
-      localStorage.setItem("chisa-nav-active-category", item.key);
-      renderCategoryTabs();
-      renderNavigation();
-      categoryTabs.querySelector(".category-tab.is-active")?.scrollIntoView({
-        behavior: "smooth",
-        block: "nearest",
-        inline: "center",
-      });
-    });
-    categoryTabs.append(button);
-  }
-
-  categoryBar.hidden = false;
 }
 
 function createDashboardLinkCard(link, group, template) {
@@ -218,9 +215,9 @@ function createDashboardLinkCard(link, group, template) {
   return card;
 }
 
-function renderDashboardGroup(group, links, template, { single = false } = {}) {
+function renderDashboardGroup(group, links, template) {
   const section = document.createElement("section");
-  section.className = `dashboard-group${single ? " is-single" : ""}`;
+  section.className = "dashboard-group";
 
   const heading = document.createElement("div");
   heading.className = "dashboard-group-heading";
@@ -237,7 +234,7 @@ function renderDashboardGroup(group, links, template, { single = false } = {}) {
   }
 
   const list = document.createElement("div");
-  list.className = "dashboard-link-list";
+  list.className = "dashboard-link-list glass";
   for (const link of links) {
     list.append(createDashboardLinkCard(link, group, template));
   }
@@ -246,38 +243,30 @@ function renderDashboardGroup(group, links, template, { single = false } = {}) {
   return section;
 }
 
-function renderNavigation() {
+function renderNavigation(query = "") {
+  state.navigationQuery = query;
   navigationRoot.innerHTML = "";
-  const groups = visibleGroupsWithLinks();
+  const matches = query ? state.links.filter((link) =>
+    [link.title, link.description, link.url].some((text) => normalizeSearchText(text).includes(query)),
+  ) : state.links;
+  const template = document.querySelector("#linkCardTemplate");
+  const dashboard = document.createElement("div");
+  dashboard.className = "dashboard-grid";
+  for (const group of state.groups) {
+    const links = matches.filter((link) => Number(link.group_id) === Number(group.id));
+    if (links.length) dashboard.append(renderDashboardGroup(group, links, template));
+  }
 
-  if (!groups.length) {
-    categoryBar.hidden = true;
-    navigationRoot.innerHTML = '<div class="empty-state">还没有导航入口，请前往管理后台添加。</div>';
+  if (!dashboard.childElementCount) {
+    navigationRoot.innerHTML = query
+      ? '<div class="empty-state">未找到匹配的站内收藏</div>'
+      : '<div class="empty-state">还没有导航入口，请前往管理后台添加。</div>';
+    observeGlass();
     return;
   }
 
-  resolveActiveCategory(groups);
-  const template = document.querySelector("#linkCardTemplate");
-  const selectedGroupId = state.activeCategory.startsWith("group:")
-    ? Number(state.activeCategory.split(":")[1])
-    : null;
-
-  const dashboard = document.createElement("div");
-  dashboard.className = `dashboard-grid${selectedGroupId ? " is-filtered" : ""}`;
-
-  if (selectedGroupId) {
-    const group = groups.find((item) => Number(item.id) === selectedGroupId);
-    const links = state.links.filter((link) => Number(link.group_id) === selectedGroupId);
-    if (group) dashboard.append(renderDashboardGroup(group, links, template, { single: true }));
-  } else {
-    for (const group of groups) {
-      const links = state.links.filter((link) => Number(link.group_id) === Number(group.id));
-      if (!links.length) continue;
-      dashboard.append(renderDashboardGroup(group, links, template));
-    }
-  }
-
   navigationRoot.append(dashboard);
+  observeGlass();
 }
 
 function preferredEngine() {
@@ -287,7 +276,9 @@ function preferredEngine() {
 
 function selectEngine(key) {
   dismissSuggestions();
+  if (state.searchEngine === "site" && key !== "site") searchInput.value = "";
   state.searchEngine = key;
+  updateSiteMatches();
   for (const button of engineTabs.children) {
     button.setAttribute("aria-pressed", String(button.value === key));
   }
@@ -342,8 +333,7 @@ async function loadNavigation() {
     state.groups = data.groups || [];
     state.links = data.links || [];
     applySettings();
-    renderCategoryTabs();
-    renderNavigation();
+    renderNavigation(state.navigationQuery);
     updateClock();
   } catch (error) {
     navigationRoot.innerHTML = `<div class="error-card">导航内容加载失败：${escapeHtml(error.message)}</div>`;
@@ -368,9 +358,9 @@ function normalizeSearchText(value) {
   return String(value || "").trim().toLocaleLowerCase("zh-CN");
 }
 
-// 站内记录单独保存，避免私有收藏关键词混入外部搜索历史。
+// 沿用站内的存储键。旧的混合记录没有来源，保留原数据但不归入任一引擎。
 function searchHistoryKey() {
-  return state.searchEngine === "site" ? `${SEARCH_HISTORY_KEY}-site` : SEARCH_HISTORY_KEY;
+  return `${SEARCH_HISTORY_KEY}-${state.searchEngine}`;
 }
 
 function readSearchHistory() {
@@ -412,107 +402,17 @@ function rememberSearch(query) {
   }
 }
 
-function localLinkSuggestions(query, limit = 6) {
-  const normalized = normalizeSearchText(query);
-  if (!normalized) return [];
-
-  return state.links
-    .map((link) => {
-      const title = normalizeSearchText(link.title);
-      const description = normalizeSearchText(link.description);
-      const hostname = normalizeSearchText(safeHostname(link.url));
-      const fullUrl = normalizeSearchText(link.url);
-      let score = Number.POSITIVE_INFINITY;
-
-      if (title === normalized) score = 0;
-      else if (title.startsWith(normalized)) score = 5;
-      else if (hostname.startsWith(normalized)) score = 9;
-      else if (title.includes(normalized)) score = 13;
-      else if (hostname.includes(normalized)) score = 17;
-      else if (description.includes(normalized)) score = 22;
-      else if (fullUrl.includes(normalized)) score = 26;
-
-      return { link, score };
-    })
-    .filter((item) => Number.isFinite(item.score))
-    .sort((a, b) => a.score - b.score || Number(a.link.sort_order || 0) - Number(b.link.sort_order || 0))
-    .slice(0, limit)
-    .map(({ link }) => ({
-      type: "link",
-      text: link.title,
-      detail: safeHostname(link.url),
-      url: link.url,
-      iconUrl: faviconFor(link),
-      openInNewTab: Number(link.open_in_new_tab) === 1,
-    }));
-}
-
-function historySuggestions(query) {
-  const normalized = normalizeSearchText(query);
-  const history = readSearchHistory();
-  if (!normalized) {
-    return history.slice(0, MAX_SUGGESTIONS)
-      .map((item) => ({ type: "history", text: item.query, detail: "搜索历史" }));
-  }
-
-  return history
-    .map((item) => {
-      const value = normalizeSearchText(item.query);
-      let score = Number.POSITIVE_INFINITY;
-      if (value === normalized) score = 0;
-      else if (value.startsWith(normalized)) score = 5;
-      else if (value.includes(normalized)) score = 15;
-      return { ...item, score };
-    })
-    .filter((item) => Number.isFinite(item.score))
-    .sort((a, b) => a.score - b.score || b.count - a.count || b.lastUsed - a.lastUsed)
-    .slice(0, 6)
-    .map((item) => ({ type: "history", text: item.query, detail: "搜索历史" }));
-}
-
-function mergeSuggestions(...groups) {
-  const seen = new Set();
-  const merged = [];
-
-  for (const group of groups) {
-    for (const item of group) {
-      const primaryKey = normalizeSearchText(item.type === "link" ? `link:${item.url}` : `query:${item.text}`);
-      const textKey = normalizeSearchText(`query:${item.text}`);
-      if (!primaryKey || seen.has(primaryKey) || seen.has(textKey)) continue;
-      seen.add(primaryKey);
-      seen.add(textKey);
-      merged.push(item);
-      if (merged.length >= MAX_SUGGESTIONS) return merged;
-    }
-  }
-  return merged;
-}
-
-function suggestionIcon(item) {
-  if (item.type === "link") return "↗";
-  if (item.type === "history") return "↶";
-  return "⌕";
+function updateSiteMatches() {
+  const query = state.searchEngine === "site" ? normalizeSearchText(searchInput.value) : "";
+  if (query !== state.navigationQuery) renderNavigation(query);
 }
 
 function renderSuggestions(items) {
-  const siteSearch = state.searchEngine === "site";
-  state.suggestions = siteSearch ? items : items.slice(0, MAX_SUGGESTIONS);
+  if (!items.length) return closeSuggestions();
+  state.suggestions = items.slice(0, MAX_SUGGESTIONS);
   state.activeSuggestionIndex = -1;
   searchInput.removeAttribute("aria-activedescendant");
   suggestionList.innerHTML = "";
-
-  if (!state.suggestions.length && (!siteSearch || !searchInput.value.trim())) {
-    closeSuggestions();
-    return;
-  }
-
-  if (!state.suggestions.length) {
-    const empty = document.createElement("li");
-    empty.className = "suggestion-empty";
-    empty.setAttribute("role", "presentation");
-    empty.textContent = "未找到匹配的站内收藏";
-    suggestionList.append(empty);
-  }
 
   state.suggestions.forEach((item, index) => {
     const option = document.createElement("li");
@@ -524,18 +424,7 @@ function renderSuggestions(items) {
 
     const iconWrap = document.createElement("span");
     iconWrap.className = "suggestion-icon";
-    if (item.type === "link" && item.iconUrl) {
-      const image = document.createElement("img");
-      image.src = item.iconUrl;
-      image.alt = "";
-      image.addEventListener("error", () => {
-        image.remove();
-        iconWrap.textContent = suggestionIcon(item);
-      }, { once: true });
-      iconWrap.append(image);
-    } else {
-      iconWrap.textContent = suggestionIcon(item);
-    }
+    iconWrap.textContent = item.type === "history" ? "↶" : "⌕";
 
     const copy = document.createElement("span");
     copy.className = "suggestion-copy";
@@ -544,21 +433,21 @@ function renderSuggestions(items) {
     text.textContent = item.text;
     const detail = document.createElement("span");
     detail.className = "suggestion-detail";
-    detail.textContent = item.type === "link" ? `快捷入口 · ${item.detail || ""}` : item.detail || "搜索建议";
+    detail.textContent = item.detail;
     copy.append(text, detail);
 
     const action = document.createElement("span");
     action.className = "suggestion-action";
-    action.textContent = item.type === "link" ? "打开" : searchEngines[state.searchEngine].name;
+    action.textContent = searchEngines[state.searchEngine].name;
 
     option.append(iconWrap, copy, action);
     option.addEventListener("pointerdown", (event) => event.preventDefault());
     option.addEventListener("click", () => activateSuggestion(index));
-    option.addEventListener("mousemove", () => setActiveSuggestion(index));
     suggestionList.append(option);
   });
 
-  suggestionList.hidden = false;
+  suggestionPanel.hidden = false;
+  suggestionList.scrollTop = 0;
   searchInput.setAttribute("aria-expanded", "true");
   const label = searchInput.value.trim() ? "建议" : "搜索历史";
   suggestionStatus.textContent = `找到 ${state.suggestions.length} 条${label}`;
@@ -566,8 +455,12 @@ function renderSuggestions(items) {
 
 function setActiveSuggestion(index) {
   if (!state.suggestions.length) return;
+  cancelPendingSuggestions();
   const nextIndex = (index + state.suggestions.length) % state.suggestions.length;
   state.activeSuggestionIndex = nextIndex;
+  searchInput.value = state.suggestions[nextIndex].text;
+  updateSiteMatches();
+  searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
   const options = suggestionList.querySelectorAll(".suggestion-item");
   options.forEach((option, optionIndex) => {
     const active = optionIndex === nextIndex;
@@ -578,15 +471,20 @@ function setActiveSuggestion(index) {
   options[nextIndex]?.scrollIntoView({ block: "nearest" });
 }
 
-// 主动关闭或切换引擎时，让待执行的计时器和未返回的联想结果一起失效。
-function dismissSuggestions() {
+// 选中候选时只停请求，保留列表，避免迟到的结果打断 Tab 连续选择。
+function cancelPendingSuggestions() {
   window.clearTimeout(suggestionTimer);
-  state.suggestionRequestId++;
+  suggestionController?.abort();
+  suggestionController = null;
+}
+
+function dismissSuggestions() {
+  cancelPendingSuggestions();
   closeSuggestions();
 }
 
 function closeSuggestions() {
-  suggestionList.hidden = true;
+  suggestionPanel.hidden = true;
   suggestionList.innerHTML = "";
   state.suggestions = [];
   state.activeSuggestionIndex = -1;
@@ -601,8 +499,7 @@ function performSearch(query) {
   rememberSearch(cleaned);
   if (state.searchEngine === "site") {
     searchInput.focus();
-    window.clearTimeout(suggestionTimer);
-    return updateSuggestions();
+    return scheduleSuggestions();
   }
   dismissSuggestions();
   const engine = searchEngines[state.searchEngine];
@@ -612,17 +509,6 @@ function performSearch(query) {
 function activateSuggestion(index) {
   const item = state.suggestions[index];
   if (!item) return;
-
-  if (item.type === "link" && item.url) {
-    dismissSuggestions();
-    if (item.openInNewTab) {
-      window.open(item.url, "_blank", "noopener,noreferrer");
-      searchInput.select();
-    } else {
-      window.location.href = item.url;
-    }
-    return;
-  }
 
   searchInput.value = item.text;
   performSearch(item.text);
@@ -635,7 +521,7 @@ function mapOnlineSuggestionStrings(values, detail = "热门联想") {
     .map((text) => ({ type: "online", text: text.trim(), detail }));
 }
 
-function fetchGoogleSuggestionsJsonp(query, requestId) {
+function fetchGoogleSuggestionsJsonp(query, signal) {
   return new Promise((resolve) => {
     const callbackName = `__chisaGoogleSuggest_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const script = document.createElement("script");
@@ -645,6 +531,7 @@ function fetchGoogleSuggestionsJsonp(query, requestId) {
       if (settled) return;
       settled = true;
       window.clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
       script.remove();
       try {
         delete window[callbackName];
@@ -655,7 +542,7 @@ function fetchGoogleSuggestionsJsonp(query, requestId) {
 
     const finish = (values) => {
       if (settled) return;
-      const result = requestId === state.suggestionRequestId
+      const result = !signal.aborted
         ? mapOnlineSuggestionStrings(values, "Google 联想")
         : [];
       cleanup();
@@ -677,60 +564,72 @@ function fetchGoogleSuggestionsJsonp(query, requestId) {
     script.async = true;
     script.referrerPolicy = "no-referrer";
     script.addEventListener("error", () => finish([]), { once: true });
-    document.head.append(script);
-
+    const onAbort = () => finish([]);
+    signal.addEventListener("abort", onAbort, { once: true });
     const timer = window.setTimeout(() => finish([]), 3200);
+    document.head.append(script);
   });
 }
 
-async function fetchOnlineSuggestions(query, requestId) {
+async function fetchOnlineSuggestions(query, engine, signal) {
   try {
-    const params = new URLSearchParams({ q: query, engine: state.searchEngine });
+    const params = new URLSearchParams({ q: query, engine });
     const response = await fetch(`/api/suggest?${params}`, {
       headers: { Accept: "application/json" },
       cache: "no-store",
+      signal,
     });
     const data = await response.json();
-    if (requestId !== state.suggestionRequestId) return [];
-    if (response.ok && data.ok && Array.isArray(data.suggestions) && data.suggestions.length) {
+    if (response.ok && data.ok && Array.isArray(data.suggestions)) {
       return mapOnlineSuggestionStrings(data.suggestions);
     }
-  } catch {
-    // 同源 Worker 联想接口不可用时，Google 模式继续使用浏览器 JSONP 兜底。
-  }
-
-  if (requestId === state.suggestionRequestId && state.searchEngine === "google") {
-    return fetchGoogleSuggestionsJsonp(query, requestId);
+  } catch (error) {
+    if (!signal.aborted) console.warn("在线联想请求失败", error.name);
   }
   return [];
 }
 
-async function updateSuggestions() {
-  const query = searchInput.value.trim();
-  const requestId = ++state.suggestionRequestId;
-  if (!query) {
-    renderSuggestions(historySuggestions(""));
-    return;
-  }
-
-  if (state.searchEngine === "site") {
-    renderSuggestions(localLinkSuggestions(query, state.links.length));
-    return;
-  }
-  const links = localLinkSuggestions(query);
-  const history = historySuggestions(query);
-  renderSuggestions(mergeSuggestions(links, history));
-  if (state.searchEngine === "bilibili" || state.searchEngine === "docker") return;
-
-  const online = await fetchOnlineSuggestions(query, requestId);
-  if (requestId !== state.suggestionRequestId || searchInput.value.trim() !== query) return;
-  renderSuggestions(mergeSuggestions(links, history, online));
-}
-
 function scheduleSuggestions() {
-  dismissSuggestions();
-  if (!searchInput.value.trim()) return updateSuggestions();
-  suggestionTimer = window.setTimeout(updateSuggestions, SUGGEST_DEBOUNCE_MS);
+  cancelPendingSuggestions();
+  const query = searchInput.value.trim();
+  const engine = state.searchEngine;
+  updateSiteMatches();
+  if (!query) {
+    const history = readSearchHistory().slice(0, MAX_SUGGESTIONS);
+    return renderSuggestions(history.map((item) => ({ type: "history", text: item.query, detail: "搜索历史" })));
+  }
+
+  // 非空输入只显示在线关键词。没有专用联想服务的引擎不外发输入内容。
+  closeSuggestions();
+  if (engine === "site" || engine === "bilibili" || engine === "docker") return;
+
+  const key = `${engine}:${query}`;
+  const cached = suggestionCache.get(key);
+  if (cached && cached.expires > Date.now()) return renderSuggestions(cached.items);
+
+  suggestionTimer = window.setTimeout(async () => {
+    suggestionController = new AbortController();
+    const { signal } = suggestionController;
+    const showResults = (items) => {
+      if (signal.aborted || !items.length) return;
+      cancelPendingSuggestions();
+      if (suggestionCache.size >= 40) suggestionCache.delete(suggestionCache.keys().next().value);
+      suggestionCache.set(key, { items, expires: Date.now() + 60_000 });
+      renderSuggestions(items);
+    };
+
+    // Google 主接口慢时提前启用原有备用通道，先返回有效结果的一方取消另一方。
+    let fallbackStarted = false;
+    const startFallback = () => {
+      if (signal.aborted || fallbackStarted || engine !== "google") return;
+      fallbackStarted = true;
+      fetchGoogleSuggestionsJsonp(query, signal).then(showResults);
+    };
+    if (engine === "google") suggestionTimer = window.setTimeout(startFallback, GOOGLE_FALLBACK_MS);
+    const online = await fetchOnlineSuggestions(query, engine, signal);
+    if (online.length) showResults(online);
+    else startFallback();
+  }, SUGGEST_DEBOUNCE_MS);
 }
 
 searchForm.addEventListener("submit", (event) => {
@@ -749,22 +648,21 @@ searchInput.addEventListener("input", (event) => {
 searchInput.addEventListener("compositionend", scheduleSuggestions);
 searchInput.addEventListener("focus", scheduleSuggestions);
 searchInput.addEventListener("click", () => {
-  if (suggestionList.hidden && !searchInput.value.trim()) scheduleSuggestions();
+  if (suggestionPanel.hidden && !searchInput.value.trim()) scheduleSuggestions();
 });
 searchInput.addEventListener("blur", dismissSuggestions);
 searchInput.addEventListener("keydown", (event) => {
   if (event.isComposing || event.keyCode === 229) return;
-  if (event.key === "ArrowDown") {
+  const tab = event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey;
+  if (tab || event.key === "ArrowDown" || event.key === "ArrowUp") {
     if (!state.suggestions.length) return;
     event.preventDefault();
-    setActiveSuggestion(state.activeSuggestionIndex + 1);
-  } else if (event.key === "ArrowUp") {
-    if (!state.suggestions.length) return;
-    event.preventDefault();
-    setActiveSuggestion(state.activeSuggestionIndex <= 0 ? state.suggestions.length - 1 : state.activeSuggestionIndex - 1);
+    const backwards = event.key === "ArrowUp" || (tab && event.shiftKey);
+    const current = state.activeSuggestionIndex;
+    setActiveSuggestion(backwards ? (current < 0 ? -1 : current - 1) : current + 1);
   } else if (event.key === "Escape") {
     // 先关下拉，避免原生搜索框同时清空并再次弹出历史。
-    if (!suggestionList.hidden) event.preventDefault();
+    if (!suggestionPanel.hidden) event.preventDefault();
     dismissSuggestions();
   }
 });
@@ -804,9 +702,4 @@ setupEngineTabs();
 setInterval(updateClock, 30_000);
 loadNavigation();
 
-// 部分隐私设置会阻止读取画布，此时保留 CSS 玻璃效果。
-try {
-  setupGlassFilter();
-} catch (error) {
-  console.warn("玻璃折射初始化失败，已使用基础玻璃样式", error);
-}
+setupGlassFilter();

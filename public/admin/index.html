@@ -41,127 +41,175 @@
   </main>
 
   <div id="dashboardView" class="dashboard" hidden>
-    <aside class="sidebar" id="sidebar">
-      <a class="sidebar-brand" href="/">
-        <span class="brand-mark small">咲</span>
-        <span><strong>浅咲导航</strong><small>管理后台</small></span>
-      </a>
-      <nav id="sidebarNav">
-        <button class="nav-item active" data-page="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>概览</button>
-        <button class="nav-item" data-page="groups"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 11h18"/></svg>分组管理</button>
-        <button class="nav-item" data-page="links"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 .5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l2-2"/></svg>网址管理</button>
-        <button class="nav-item" data-page="appearance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h9m6 0h3M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm5 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>外观设置</button>
-        <button class="nav-item" data-page="security"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM9 12l2 2 4-5"/></svg>安全设置</button>
-        <button class="nav-item" data-page="logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v5l3 2"/></svg>操作日志</button>
-        <button class="nav-item" data-page="backup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v5H3zM5 9v11h14V9m-9 4h4"/></svg>备份恢复</button>
-      </nav>
-      <div class="sidebar-footer">
-        <span id="currentUser">管理员</span>
-        <button id="logoutButton" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5m5-5H9"/></svg>退出登录</button>
+    <div class="app-window">
+      <aside class="sidebar" id="sidebar">
+        <a class="sidebar-brand" href="/">
+          <span class="brand-mark small">咲</span>
+          <span><strong>浅咲导航</strong><small>管理后台</small></span>
+        </a>
+        <nav id="sidebarNav" aria-label="后台导航">
+          <p class="nav-section">内容管理</p>
+          <button class="nav-item active" aria-current="page" data-page="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>概览</button>
+          <button class="nav-item" data-page="groups"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 11h18"/></svg>分组管理<span class="nav-count" id="groupCount" hidden></span></button>
+          <button class="nav-item" data-page="links"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 .5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l2-2"/></svg>网址管理<span class="nav-count" id="linkCount" hidden></span></button>
+          <p class="nav-section">站点与系统</p>
+          <button class="nav-item" data-page="appearance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h9m6 0h3M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm5 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>外观设置</button>
+          <button class="nav-item" data-page="security"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM9 12l2 2 4-5"/></svg>安全设置<span class="nav-count" id="blockedCount" hidden></span></button>
+          <button class="nav-item" data-page="logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v5l3 2"/></svg>操作日志</button>
+          <button class="nav-item" data-page="backup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v5H3zM5 9v11h14V9m-9 4h4"/></svg>备份恢复</button>
+        </nav>
+        <div class="sidebar-footer">
+          <div class="account">
+            <span id="userAvatar" aria-hidden="true"></span>
+            <span id="currentUser">管理员</span>
+          </div>
+          <button id="logoutButton" type="button" aria-label="退出登录" title="退出登录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5m5-5H9"/></svg></button>
+        </div>
+      </aside>
+      <button class="menu-backdrop" type="button" aria-label="关闭菜单"></button>
+
+      <div class="main-area">
+        <header class="topbar">
+          <button id="mobileMenuButton" class="mobile-menu-button" type="button" aria-label="打开菜单" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+          <div class="page-heading">
+            <h1 id="pageTitle">概览</h1>
+            <p id="pageSubtitle">查看导航数据，快速整理收藏。</p>
+          </div>
+          <a class="preview-button compact" href="/" target="_blank" rel="noopener" aria-label="预览首页" title="预览首页"><span>预览首页</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6L10 14m-1-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4"/></svg></a>
+          <button class="primary-button compact" id="addGroupButton" data-page-action="groups" hidden>＋ 新增分组</button>
+          <button class="primary-button compact" id="addLinkButton" data-page-action="links" hidden>＋ 新增网址</button>
+          <button class="primary-button compact" id="refreshLogsButton" data-page-action="logs" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7"/></svg>刷新</button>
+        </header>
+
+        <main class="workspace-scroll" aria-labelledby="pageTitle" tabindex="0">
+          <section class="page active" data-page-panel="overview">
+            <div class="stat-grid">
+              <article class="stat-card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 11h18"/></svg><span>分组数量</span><strong id="statGroups">0</strong></article>
+              <article class="stat-card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 .5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l2-2"/></svg><span>网址数量</span><strong id="statLinks">0</strong></article>
+              <article class="stat-card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-4 22 12 12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg><span>已显示入口</span><strong id="statVisible">0</strong></article>
+              <article class="stat-card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 6 0 0 1 16 0"/></svg><span>当前管理员</span><strong id="statUser">-</strong></article>
+            </div>
+            <div class="overview-grid">
+              <article class="panel distribution">
+                <div class="panel-heading">
+                  <h2>分组分布</h2>
+                  <button class="text-button" data-go-page="groups">管理分组 <span aria-hidden="true">→</span></button>
+                </div>
+                <div id="groupDistribution"></div>
+                <div class="quick-actions">
+                  <button data-go-page="links"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 .5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l2-2"/></svg>管理网址</button>
+                  <button id="quickAddGroup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 14h6m-3-3v6"/></svg>新增分组</button>
+                  <button data-go-page="appearance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h9m6 0h3M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm5 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>外观设置</button>
+                  <button data-go-page="backup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v5H3zM5 9v11h14V9m-9 4h4"/></svg>备份恢复</button>
+                </div>
+              </article>
+              <article class="panel activity">
+                <div class="panel-heading">
+                  <h2>最近操作</h2>
+                  <button class="text-button" data-go-page="logs">查看全部 <span aria-hidden="true">→</span></button>
+                </div>
+                <div id="recentLogs"><p class="empty-row">正在加载操作记录…</p></div>
+              </article>
+            </div>
+          </section>
+
+          <section class="page" data-page-panel="groups">
+            <div class="panel table-panel">
+              <div class="list-header"><span></span><span>分组名称</span><span>说明</span><span>状态</span><span>操作</span></div>
+              <div id="groupsList" class="sortable-list"></div>
+            </div>
+          </section>
+
+          <section class="page" data-page-panel="links">
+            <div class="filter-row">
+              <select id="linkGroupFilter" aria-label="筛选分组"><option value="all">全部分组</option></select>
+              <div class="search-field">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+                <input id="linkSearch" aria-label="搜索名称、网址或说明" type="search" placeholder="搜索名称、网址或说明">
+              </div>
+              <span id="matchCount" role="status"></span>
+            </div>
+            <div id="linksContainer"></div>
+          </section>
+
+          <section class="page" data-page-panel="appearance">
+            <form id="settingsForm">
+              <h2>站点信息</h2>
+              <p>设置首页标题、问候名称和副标题。</p>
+              <div class="panel form-grid two-columns">
+                <label><span>网站标题</span><input name="site_title" maxlength="100"></label>
+                <label><span>问候名称</span><input name="greeting_name" maxlength="100"></label>
+                <label class="full"><span>副标题</span><input name="site_subtitle" maxlength="100"></label>
+              </div>
+              <h2>默认行为</h2>
+              <p>设置首次访问时使用的搜索引擎和主题。</p>
+              <div class="panel form-grid two-columns">
+                <label><span>默认搜索引擎</span>
+                  <select name="default_search_engine">
+                    <option value="site">站内</option>
+                    <option value="google" selected>Google</option>
+                    <option value="bing">Bing</option>
+                    <option value="baidu">百度</option>
+                    <option value="github">GitHub</option>
+                    <option value="bilibili">Bilibili</option>
+                    <option value="docker">Docker</option>
+                  </select>
+                </label>
+                <label><span>默认主题</span><select name="default_theme"><option value="auto">跟随系统</option><option value="light">日间</option><option value="dark">夜间</option></select></label>
+              </div>
+              <h2>背景与玻璃效果</h2>
+              <p>调整站点默认效果，本机外观偏好仍优先生效。</p>
+              <div class="panel form-grid two-columns">
+                <label class="full"><span>背景图片 URL</span><input name="background_url" type="url" placeholder="https://..."><small>留空则使用内置月球壁纸。</small></label>
+                <label><span>玻璃底色强度 <b id="opacityValue">78%</b></span><input name="card_opacity" type="range" min="0" max="1" step="0.01"></label>
+                <label><span>玻璃模糊 <b id="blurValue">18px</b></span><input name="card_blur" type="range" min="0" max="40" step="1"></label>
+                <div class="glass-preview full" id="glassPreview">
+                  <span>站点默认效果预览</span>
+                </div>
+              </div>
+              <div class="form-actions"><button class="primary-button compact" type="submit">保存外观设置</button></div>
+            </form>
+          </section>
+
+          <section class="page" data-page-panel="security">
+            <div class="security-grid">
+              <div class="panel">
+                <div class="panel-heading"><h3>IP 白名单</h3><button class="secondary-button compact" id="addWhitelistButton">＋ 添加</button></div>
+                <p class="panel-note">白名单中的 IP 不会因登录失败被封禁。</p>
+                <div id="whitelistList" class="simple-list"></div>
+              </div>
+              <div class="panel">
+                <div class="panel-heading"><h3>当前封禁</h3><button class="secondary-button compact" id="refreshBlockedButton">刷新</button></div>
+                <p class="panel-note">连续输错 3 次密码后，当前 IP 将被封禁 30 分钟。</p>
+                <div id="blockedList" class="simple-list"></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="page" data-page-panel="logs">
+            <div class="panel table-panel">
+              <div class="log-header"><span>操作时间</span><span>操作类型</span><span>详情</span><span>IP 地址</span></div>
+              <div id="logsList" class="log-list"></div>
+            </div>
+          </section>
+
+          <section class="page" data-page-panel="backup">
+            <div class="backup-grid">
+              <article class="panel action-panel">
+                <h3>导出 JSON 备份</h3>
+                <p>备份包含分组、网址和外观设置，不包含管理员密码和会话。建议在批量调整前下载一份。</p>
+                <button class="primary-button compact" id="exportButton">下载备份</button>
+              </article>
+              <article class="panel action-panel danger-zone">
+                <h3>导入 JSON 备份</h3>
+                <p id="importWarning">导入会替换现有分组、网址和设置，请先导出当前数据。</p>
+                <input id="importFile" type="file" accept="application/json,.json" aria-label="选择 JSON 备份文件" aria-describedby="importWarning">
+                <button class="danger-button compact" id="importButton">导入并替换</button>
+              </article>
+            </div>
+          </section>
+        </main>
       </div>
-    </aside>
-    <button class="menu-backdrop" type="button" aria-label="关闭菜单"></button>
-
-    <div class="main-area">
-      <header class="topbar">
-        <button id="mobileMenuButton" class="mobile-menu-button" type="button" aria-label="打开菜单" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
-        <div>
-          <h1 id="pageTitle">概览</h1>
-          <p id="pageSubtitle">管理你的浏览器快速导航主页</p>
-        </div>
-        <a class="preview-button" href="/" target="_blank" rel="noopener">预览首页<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6L10 14m-1-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4"/></svg></a>
-      </header>
-
-      <section class="page active" data-page-panel="overview">
-        <div class="stat-grid">
-          <article class="stat-card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 11h18"/></svg><span>分组数量</span><strong id="statGroups">0</strong></article>
-          <article class="stat-card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 .5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l2-2"/></svg><span>网址数量</span><strong id="statLinks">0</strong></article>
-          <article class="stat-card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-4 22 12 12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg><span>已显示入口</span><strong id="statVisible">0</strong></article>
-          <article class="stat-card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 6 0 0 1 16 0"/></svg><span>当前管理员</span><strong id="statUser">-</strong></article>
-        </div>
-        <div class="panel welcome-panel">
-          <div>
-            <p class="panel-kicker">快捷管理</p>
-            <h2>整理导航收藏</h2>
-            <p>先在“分组管理”中整理分类，再到“网址管理”添加快捷入口。修改后刷新首页即可看到结果。</p>
-          </div>
-          <button class="primary-button compact" data-go-page="links">管理网址<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6L10 14m-1-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4"/></svg></button>
-        </div>
-      </section>
-
-      <section class="page" data-page-panel="groups">
-        <div class="section-toolbar">
-          <p>拖动左侧手柄调整顺序，删除分组会同时删除其中的网址。</p>
-          <button class="primary-button compact" id="addGroupButton">＋ 新增分组</button>
-        </div>
-        <div class="panel table-panel">
-          <div id="groupsList" class="sortable-list"></div>
-        </div>
-      </section>
-
-      <section class="page" data-page-panel="links">
-        <div class="section-toolbar">
-          <p>可以按分组筛选、编辑入口，并拖动同一分组内的网址调整顺序。</p>
-          <button class="primary-button compact" id="addLinkButton">＋ 新增网址</button>
-        </div>
-        <div class="filter-row">
-          <select id="linkGroupFilter" aria-label="筛选分组"><option value="all">全部分组</option></select>
-          <input id="linkSearch" aria-label="搜索名称或网址" type="search" placeholder="搜索名称或网址">
-        </div>
-        <div id="linksContainer"></div>
-      </section>
-
-      <section class="page" data-page-panel="appearance">
-        <div class="section-toolbar"><p>设置导航标题、问候语、背景和玻璃卡片效果。</p></div>
-        <form id="settingsForm" class="panel form-grid two-columns">
-          <label><span>网站标题</span><input name="site_title" maxlength="100"></label>
-          <label><span>问候名称</span><input name="greeting_name" maxlength="100"></label>
-          <label class="full"><span>副标题</span><input name="site_subtitle" maxlength="100"></label>
-          <label class="full"><span>背景图片 URL</span><input name="background_url" type="url" placeholder="https://..."><small>留空则使用内置月球壁纸。</small></label>
-          <label><span>默认搜索引擎</span>
-            <select name="default_search_engine">
-              <option value="site">站内</option>
-              <option value="google" selected>Google</option>
-              <option value="bing">Bing</option>
-              <option value="baidu">百度</option>
-              <option value="github">GitHub</option>
-              <option value="bilibili">Bilibili</option>
-              <option value="docker">Docker</option>
-            </select>
-          </label>
-          <label><span>默认主题</span><select name="default_theme"><option value="auto">跟随系统</option><option value="light">日间</option><option value="dark">夜间</option></select></label>
-          <label><span>玻璃底色强度 <b id="opacityValue">78%</b></span><input name="card_opacity" type="range" min="0" max="1" step="0.01"></label>
-          <label><span>玻璃模糊 <b id="blurValue">18px</b></span><input name="card_blur" type="range" min="0" max="40" step="1"></label>
-          <div class="form-actions full"><button class="primary-button compact" type="submit">保存外观设置</button></div>
-        </form>
-      </section>
-
-      <section class="page" data-page-panel="security">
-        <div class="section-toolbar"><p>连续输错三次会封禁 IP 30 分钟；白名单 IP 不触发封禁。</p></div>
-        <div class="security-grid">
-          <div class="panel">
-            <div class="panel-heading"><h3>IP 白名单</h3><button class="secondary-button compact" id="addWhitelistButton">＋ 添加</button></div>
-            <div id="whitelistList" class="simple-list"></div>
-          </div>
-          <div class="panel">
-            <div class="panel-heading"><h3>当前封禁</h3><button class="secondary-button compact" id="refreshBlockedButton">刷新</button></div>
-            <div id="blockedList" class="simple-list"></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="page" data-page-panel="logs">
-        <div class="section-toolbar"><p>显示最近 200 条后台操作记录。</p><button class="secondary-button compact" id="refreshLogsButton">刷新</button></div>
-        <div class="panel table-panel"><div id="logsList" class="log-list"></div></div>
-      </section>
-
-      <section class="page" data-page-panel="backup">
-        <div class="section-toolbar"><p>导出内容只包含分组、网址和外观设置，不包含管理员密码和会话。</p></div>
-        <div class="backup-grid">
-          <article class="panel action-panel"><h3>导出 JSON 备份</h3><p>下载当前导航配置，建议每次大改之前保存一份。</p><button class="primary-button compact" id="exportButton">下载备份</button></article>
-          <article class="panel action-panel danger-zone"><h3>导入 JSON 备份</h3><p>导入会替换现有分组、网址和设置，请先导出当前数据。</p><input id="importFile" type="file" accept="application/json,.json"><button class="danger-button compact" id="importButton">导入并替换</button></article>
-        </div>
-      </section>
     </div>
   </div>
 

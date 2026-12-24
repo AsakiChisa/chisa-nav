@@ -61,7 +61,7 @@ function setupAdminAppearance() {
   });
   // 独立加载，浏览器禁用图片存储时仍可登录。
   import("./appearance.js").then(async ({ setupGlassHighlight, wallpaperStore }) => {
-    setGlowStrength = setupGlassHighlight(document.body, ".auth-card, .sidebar, .stat-card, .panel, .modal");
+    setGlowStrength = setupGlassHighlight(document.body, ".auth-card, .sidebar, .modal");
     applyAppearance();
     const blob = await wallpaperStore();
     if (blob) document.documentElement.style.setProperty("--local-wallpaper", `url("${URL.createObjectURL(blob)}")`);
@@ -101,7 +101,7 @@ function toast(message, type = "success") {
 function escapeHtml(value) {
   const div = document.createElement("div");
   div.textContent = String(value ?? "");
-  return div.innerHTML;
+  return div.innerHTML.replaceAll('"', "&quot;");
 }
 
 function formatDate(value) {
@@ -164,9 +164,15 @@ async function showAuth() {
 
 async function enterDashboard() {
   authView.hidden = true;
+  state.logs = [];
+  document.querySelector("#recentLogs").innerHTML = '<p class="empty-row">正在加载操作记录…</p>';
+  document.querySelector("#logsList").replaceChildren();
   dashboardView.hidden = false;
+  document.querySelector("#userAvatar").textContent = (Array.from(state.user.username)[0] || "?").toUpperCase();
   document.querySelector("#currentUser").textContent = state.user.username;
-  document.querySelector("#statUser").textContent = state.user.username;
+  const accountName = document.querySelector("#statUser");
+  accountName.textContent = state.user.username;
+  accountName.title = state.user.username;
   await loadCoreData();
   await Promise.allSettled([loadSecurity(), loadLogs()]);
 }
@@ -191,10 +197,36 @@ function renderAll() {
   renderSettings();
 }
 
+function showCount(selector, count) {
+  const badge = document.querySelector(selector);
+  badge.hidden = count === 0;
+  badge.textContent = count;
+}
+
 function renderOverview() {
+  showCount("#groupCount", state.groups.length);
+  showCount("#linkCount", state.links.length);
   document.querySelector("#statGroups").textContent = state.groups.length;
   document.querySelector("#statLinks").textContent = state.links.length;
   document.querySelector("#statVisible").textContent = state.links.filter((item) => Number(item.is_visible) === 1).length;
+
+  const counts = new Map();
+  for (const link of state.links) {
+    const id = Number(link.group_id);
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  document.querySelector("#groupDistribution").innerHTML = state.groups.map((group) => {
+    const count = counts.get(Number(group.id)) || 0;
+    const visible = Number(group.is_visible) === 1;
+    const status = visible ? "显示中" : "已隐藏";
+    return `
+      <div class="distribution-row">
+        <span class="status-dot ${visible ? "visible" : ""}" role="img" aria-label="${status}" title="${status}"></span>
+        <span class="group-name" title="${escapeHtml(group.name)}">${escapeHtml(group.name)}</span>
+        <span class="group-track" aria-hidden="true"><i style="width:${count * 100 / (state.links.length || 1)}%"></i></span>
+        <span class="group-total">${count} 个</span>
+      </div>`;
+  }).join("") || '<p class="empty-row">新增分组后，可在这里查看网址分布。</p>';
 }
 
 function renderGroupOptions() {
@@ -229,12 +261,21 @@ function renderGroups() {
   bindGroupDrag();
 }
 
+function linkIcon(link) {
+  const initial = Array.from(link.title.trim())[0] || "?";
+  const image = link.icon_url
+    ? `<img src="${escapeHtml(link.icon_url)}" alt="" draggable="false" loading="lazy" referrerpolicy="no-referrer">`
+    : "";
+  return `<span class="row-icon" aria-hidden="true">${image}<span>${escapeHtml(initial.toUpperCase())}</span></span>`;
+}
+
 function renderLinks() {
   const container = document.querySelector("#linksContainer");
   const filter = document.querySelector("#linkGroupFilter").value;
   const keyword = document.querySelector("#linkSearch").value.trim().toLowerCase();
   const groups = filter === "all" ? state.groups : state.groups.filter((group) => String(group.id) === filter);
 
+  let matched = 0;
   let html = "";
   for (const group of groups) {
     const links = state.links.filter((link) => {
@@ -243,14 +284,19 @@ function renderLinks() {
       return `${link.title} ${link.url} ${link.description || ""}`.toLowerCase().includes(keyword);
     });
     if (!links.length && (keyword || filter !== "all")) continue;
+    matched += links.length;
     html += `
       <div class="panel link-group-panel" data-link-group="${group.id}">
-        <div class="link-group-heading"><h3>${escapeHtml(group.name)}</h3><span>${links.length} 个网址</span></div>
+        <div class="link-group-heading"><h3>${escapeHtml(group.name)}</h3>${Number(group.is_visible) === 1 ? "" : '<span class="hidden-group">已隐藏</span>'}<span>${links.length} 个网址</span></div>
+        ${links.length ? '<div class="list-header"><span></span><span>网站名称</span><span>网址</span><span>状态</span><span>操作</span></div>' : ""}
         <div class="sortable-list link-sortable-list">
           ${links.length ? links.map((link) => `
             <div class="sortable-row link-row" draggable="true" data-link-id="${link.id}" data-group-id="${group.id}">
               <span class="drag-handle" title="拖动排序">⋮⋮</span>
-              <div class="row-main"><strong>${escapeHtml(link.title)}</strong><small>${escapeHtml(link.description || "暂无说明")}</small></div>
+              <div class="link-identity">
+                ${linkIcon(link)}
+                <div class="row-main"><strong>${escapeHtml(link.title)}</strong><small>${escapeHtml(link.description || "暂无说明")}</small></div>
+              </div>
               <div class="link-url" title="${escapeHtml(link.url)}">${escapeHtml(link.url)}</div>
               <span class="badge ${Number(link.is_visible) === 1 ? "visible" : "hidden"}">${Number(link.is_visible) === 1 ? "显示中" : "已隐藏"}</span>
               <div class="row-actions"><button class="text-button" data-edit-link="${link.id}">编辑</button><button class="text-button danger" data-delete-link="${link.id}">删除</button></div>
@@ -259,6 +305,7 @@ function renderLinks() {
         </div>
       </div>`;
   }
+  document.querySelector("#matchCount").textContent = `显示 ${matched} / ${state.links.length} 个网址`;
   container.innerHTML = html || '<div class="panel empty-row">没有符合条件的网址。</div>';
   bindLinkDrag();
 }
@@ -284,6 +331,7 @@ async function loadSecurity() {
 }
 
 function renderSecurity() {
+  showCount("#blockedCount", state.blocked.length);
   const whitelist = document.querySelector("#whitelistList");
   whitelist.innerHTML = state.whitelist.length ? state.whitelist.map((item) => `
     <div class="simple-item"><div><strong>${escapeHtml(item.ip_address)}</strong><small>${escapeHtml(item.note || "无备注")} · ${formatDate(item.created_at)}</small></div><button class="text-button danger" data-delete-whitelist="${item.id}">删除</button></div>
@@ -295,39 +343,109 @@ function renderSecurity() {
   `).join("") : '<div class="empty-row">当前没有被封禁的 IP。</div>';
 }
 
+// 连续保存时，较早返回或失败的旧请求不能覆盖最新一次刷新。
+let logRequest = 0;
+
 async function loadLogs() {
-  const result = await api("/api/admin/audit-logs?limit=200");
-  state.logs = result.logs || [];
-  renderLogs();
+  const request = ++logRequest;
+  const recent = document.querySelector("#recentLogs");
+  recent.setAttribute("aria-busy", "true");
+  if (!state.logs.length) recent.innerHTML = '<p class="empty-row">正在加载操作记录…</p>';
+  try {
+    const result = await api("/api/admin/audit-logs?limit=200");
+    if (request !== logRequest) return false;
+    state.logs = result.logs || [];
+    renderLogs();
+    return true;
+  } catch (error) {
+    if (request !== logRequest) return false;
+    recent.innerHTML = '<p class="empty-row">加载失败，请在操作日志中刷新。</p>';
+    if (!state.logs.length) document.querySelector("#logsList").innerHTML = '<p class="empty-row">加载失败，请刷新重试。</p>';
+    throw error;
+  } finally {
+    if (request === logRequest) recent.removeAttribute("aria-busy");
+  }
+}
+
+function refreshActivity() {
+  // 日志读取失败不影响已经成功的写操作。
+  loadLogs().catch((error) => console.warn("刷新操作日志失败", error.status));
+}
+
+const logLabels = {
+  "admin.setup": "创建管理员",
+  "admin.login": "登录后台",
+  "admin.logout": "退出后台",
+  "group.create": "新增分组",
+  "group.update": "编辑分组",
+  "group.delete": "删除分组",
+  "group.reorder": "分组排序",
+  "link.create": "新增网址",
+  "link.update": "编辑网址",
+  "link.delete": "删除网址",
+  "link.reorder": "网址排序",
+  "settings.update": "更新外观",
+  "backup.import": "导入备份",
+  "security.unblock": "解除封禁",
+  "security.whitelist.add": "添加白名单",
+  "security.whitelist.delete": "移除白名单",
+};
+
+function logAction(action) {
+  const label = Object.hasOwn(logLabels, action) ? logLabels[action] : "其他操作";
+  let tone = "";
+  if (/\.(delete|import)$/.test(action)) tone = "danger";
+  else if (/\.(create|add|unblock)$/.test(action)) tone = "success";
+  return `<span class="action-tag ${tone}">${label}</span>`;
+}
+
+function logDetails(log) {
+  return escapeHtml(log.details || `${log.target_type || ""} ${log.target_id || ""}`.trim() || "—");
 }
 
 function renderLogs() {
-  const container = document.querySelector("#logsList");
-  container.innerHTML = state.logs.length ? state.logs.map((log) => `
-    <div class="log-item">
-      <span>${formatDate(log.created_at)}</span>
-      <span class="log-action">${escapeHtml(log.action)}</span>
-      <span class="log-details">${escapeHtml(log.details || `${log.target_type || ""} ${log.target_id || ""}`)}</span>
-      <span>${escapeHtml(log.ip_address || "-")}</span>
+  const empty = '<p class="empty-row">暂无操作日志。</p>';
+  document.querySelector("#recentLogs").innerHTML = state.logs.slice(0, 5).map((log) => `
+    <div class="recent-item">
+      ${logAction(log.action)}
+      <span class="log-time">${escapeHtml(formatDate(log.created_at))}</span>
+      <span class="recent-detail" title="${logDetails(log)}">${logDetails(log)}</span>
     </div>
-  `).join("") : '<div class="empty-row">暂无操作日志。</div>';
+  `).join("") || empty;
+  document.querySelector("#logsList").innerHTML = state.logs.map((log) => `
+    <div class="log-item">
+      <span class="log-time">${escapeHtml(formatDate(log.created_at))}</span>
+      <span class="log-action">${logAction(log.action)}<code>${escapeHtml(log.action)}</code></span>
+      <span class="log-details">${logDetails(log)}</span>
+      <span class="log-ip">${escapeHtml(log.ip_address || "-")}</span>
+    </div>
+  `).join("") || empty;
 }
 
 function goPage(name) {
-  document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.page === name));
+  document.querySelectorAll(".nav-item").forEach((item) => {
+    const active = item.dataset.page === name;
+    item.classList.toggle("active", active);
+    if (active) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  });
+  document.querySelectorAll("[data-page-action]").forEach((button) => {
+    button.hidden = button.dataset.pageAction !== name;
+  });
   document.querySelectorAll(".page").forEach((panel) => panel.classList.toggle("active", panel.dataset.pagePanel === name));
   const labels = {
-    overview: ["概览", "管理你的浏览器快速导航主页"],
-    groups: ["分组管理", "创建分类并调整展示顺序"],
-    links: ["网址管理", "添加、编辑和整理快速入口"],
-    appearance: ["外观设置", "调整标题、背景与主题"],
-    security: ["安全设置", "管理封禁记录和 IP 白名单"],
-    logs: ["操作日志", "查看最近的后台操作"],
-    backup: ["备份恢复", "导出或恢复导航配置"],
+    overview: ["概览", "查看导航数据，快速整理收藏。"],
+    groups: ["分组管理", "拖动手柄调整顺序。删除分组会同时删除其中的网址。"],
+    links: ["网址管理", "按分组筛选或搜索网址，拖动手柄调整组内顺序。"],
+    appearance: ["外观设置", "设置首页文案、默认行为和玻璃效果。"],
+    security: ["安全设置", "管理 IP 白名单和当前封禁记录。"],
+    logs: ["操作日志", "查看最近 200 条后台操作记录。"],
+    backup: ["备份恢复", "下载当前配置或从 JSON 文件恢复。"],
   };
   document.querySelector("#pageTitle").textContent = labels[name][0];
   document.querySelector("#pageSubtitle").textContent = labels[name][1];
   toggleMenu(false);
+  document.querySelector(".workspace-scroll").scrollTop = 0;
   window.scrollTo(0, 0);
 }
 
@@ -374,6 +492,7 @@ function bindGroupDrag() {
       const ids = [...document.querySelectorAll("#groupsList [data-group-id]")].map((el) => Number(el.dataset.groupId));
       try {
         await api("/api/admin/groups/reorder", { method: "POST", body: { ids } });
+        refreshActivity();
         await loadCoreData();
         toast("分组顺序已保存");
       } catch (error) { toast(error.message, "error"); }
@@ -401,6 +520,7 @@ function bindLinkDrag() {
       const ids = [...document.querySelectorAll(`[data-link-group="${groupId}"] [data-link-id]`)].map((el) => Number(el.dataset.linkId));
       try {
         await api("/api/admin/links/reorder", { method: "POST", body: { groupId, ids } });
+        refreshActivity();
         await loadCoreData();
         toast("网址顺序已保存");
       } catch (error) { toast(error.message, "error"); }
@@ -419,6 +539,9 @@ function bindLinkDrag() {
 
 function updateRangeLabels() {
   const form = document.querySelector("#settingsForm");
+  const preview = document.querySelector("#glassPreview");
+  preview.style.setProperty("--preview-opacity", form.elements.card_opacity.value);
+  preview.style.setProperty("--preview-blur", form.elements.card_blur.value + "px");
   document.querySelector("#opacityValue").textContent = Math.round(Number(form.elements.card_opacity.value) * 100) + "%";
   document.querySelector("#blurValue").textContent = `${form.elements.card_blur.value || 18}px`;
 }
@@ -460,6 +583,7 @@ document.querySelector("#authForm").addEventListener("submit", async (event) => 
 
 document.querySelector("#logoutButton").addEventListener("click", async () => {
   try { await api("/api/admin/logout", { method: "POST", body: {} }); } catch {}
+  logRequest++;
   state.user = null;
   await showAuth();
 });
@@ -483,6 +607,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && sidebar.classList.contains("open")) toggleMenu(false);
 });
 
+document.querySelector("#quickAddGroup").addEventListener("click", () => openGroupDialog());
 document.querySelector("#addGroupButton").addEventListener("click", () => openGroupDialog());
 document.querySelector("#addLinkButton").addEventListener("click", () => openLinkDialog());
 document.querySelector("#addWhitelistButton").addEventListener("click", () => { document.querySelector("#whitelistForm").reset(); whitelistDialog.showModal(); });
@@ -501,6 +626,7 @@ document.querySelector("#groupForm").addEventListener("submit", async (event) =>
   };
   try {
     await api(id ? `/api/admin/groups/${id}` : "/api/admin/groups", { method: id ? "PUT" : "POST", body });
+    refreshActivity();
     groupDialog.close();
     await loadCoreData();
     toast(id ? "分组已更新" : "分组已创建");
@@ -524,6 +650,7 @@ document.querySelector("#linkForm").addEventListener("submit", async (event) => 
   };
   try {
     await api(id ? `/api/admin/links/${id}` : "/api/admin/links", { method: id ? "PUT" : "POST", body });
+    refreshActivity();
     linkDialog.close();
     await loadCoreData();
     toast(id ? "网址已更新" : "网址已创建");
@@ -536,6 +663,7 @@ document.querySelector("#whitelistForm").addEventListener("submit", async (event
   const form = event.currentTarget;
   try {
     await api("/api/admin/security/whitelist", { method: "POST", body: { ipAddress: form.elements.ipAddress.value, note: form.elements.note.value } });
+    refreshActivity();
     whitelistDialog.close();
     await loadSecurity();
     toast("IP 已加入白名单");
@@ -552,7 +680,12 @@ document.addEventListener("click", async (event) => {
   if (deleteGroup) {
     const group = state.groups.find((item) => Number(item.id) === Number(deleteGroup.dataset.deleteGroup));
     if (!confirm(`确定删除分组“${group.name}”吗？其中的网址也会一起删除。`)) return;
-    try { await api(`/api/admin/groups/${group.id}`, { method: "DELETE" }); await loadCoreData(); toast("分组已删除"); } catch (error) { toast(error.message, "error"); }
+    try {
+      await api(`/api/admin/groups/${group.id}`, { method: "DELETE" });
+      refreshActivity();
+      await loadCoreData();
+      toast("分组已删除");
+    } catch (error) { toast(error.message, "error"); }
     return;
   }
 
@@ -560,23 +693,42 @@ document.addEventListener("click", async (event) => {
   if (deleteLink) {
     const link = state.links.find((item) => Number(item.id) === Number(deleteLink.dataset.deleteLink));
     if (!confirm(`确定删除网址“${link.title}”吗？`)) return;
-    try { await api(`/api/admin/links/${link.id}`, { method: "DELETE" }); await loadCoreData(); toast("网址已删除"); } catch (error) { toast(error.message, "error"); }
+    try {
+      await api(`/api/admin/links/${link.id}`, { method: "DELETE" });
+      refreshActivity();
+      await loadCoreData();
+      toast("网址已删除");
+    } catch (error) { toast(error.message, "error"); }
     return;
   }
 
   const deleteWhitelist = event.target.closest("[data-delete-whitelist]");
   if (deleteWhitelist) {
     if (!confirm("确定从白名单中删除这个 IP 吗？")) return;
-    try { await api(`/api/admin/security/whitelist/${deleteWhitelist.dataset.deleteWhitelist}`, { method: "DELETE" }); await loadSecurity(); toast("白名单记录已删除"); } catch (error) { toast(error.message, "error"); }
+    try {
+      await api(`/api/admin/security/whitelist/${deleteWhitelist.dataset.deleteWhitelist}`, { method: "DELETE" });
+      refreshActivity();
+      await loadSecurity();
+      toast("白名单记录已删除");
+    } catch (error) { toast(error.message, "error"); }
     return;
   }
 
   const unblock = event.target.closest("[data-unblock-ip]");
   if (unblock) {
-    try { await api(`/api/admin/security/blocked/${unblock.dataset.unblockIp}`, { method: "DELETE" }); await loadSecurity(); toast("IP 已解除封禁"); } catch (error) { toast(error.message, "error"); }
+    try {
+      await api(`/api/admin/security/blocked/${unblock.dataset.unblockIp}`, { method: "DELETE" });
+      refreshActivity();
+      await loadSecurity();
+      toast("IP 已解除封禁");
+    } catch (error) { toast(error.message, "error"); }
   }
 });
 
+// 图片错误不冒泡，在列表容器捕获，移除失败的图片后显示首字母。
+document.querySelector("#linksContainer").addEventListener("error", (event) => {
+  if (event.target.matches(".row-icon img")) event.target.remove();
+}, true);
 document.querySelector("#linkGroupFilter").addEventListener("change", renderLinks);
 document.querySelector("#linkSearch").addEventListener("input", renderLinks);
 
@@ -586,6 +738,7 @@ document.querySelector("#settingsForm").addEventListener("submit", async (event)
   const data = Object.fromEntries(new FormData(event.currentTarget).entries());
   try {
     await api("/api/admin/settings", { method: "PUT", body: { settings: data } });
+    refreshActivity();
     const result = await api("/api/admin/settings");
     state.settings = result.settings;
     renderSettings();
@@ -594,7 +747,11 @@ document.querySelector("#settingsForm").addEventListener("submit", async (event)
 });
 
 document.querySelector("#refreshBlockedButton").addEventListener("click", async () => { try { await loadSecurity(); toast("安全记录已刷新"); } catch (error) { toast(error.message, "error"); } });
-document.querySelector("#refreshLogsButton").addEventListener("click", async () => { try { await loadLogs(); toast("日志已刷新"); } catch (error) { toast(error.message, "error"); } });
+document.querySelector("#refreshLogsButton").addEventListener("click", async () => {
+  try {
+    if (await loadLogs()) toast("日志已刷新");
+  } catch (error) { toast(error.message, "error"); }
+});
 
 document.querySelector("#exportButton").addEventListener("click", () => { window.location.href = "/api/admin/export"; });
 document.querySelector("#importButton").addEventListener("click", async () => {
@@ -604,6 +761,7 @@ document.querySelector("#importButton").addEventListener("click", async () => {
   try {
     const body = JSON.parse(await file.text());
     await api("/api/admin/import", { method: "POST", body });
+    refreshActivity();
     await loadCoreData();
     toast("备份导入成功");
   } catch (error) { toast(error.message || "备份文件格式不正确", "error"); }

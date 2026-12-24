@@ -1,8 +1,11 @@
 const searchEngines = {
+  site: { name: "站内" },
   google: { name: "Google", url: "https://www.google.com/search?q=" },
   bing: { name: "Bing", url: "https://www.bing.com/search?q=" },
   baidu: { name: "百度", url: "https://www.baidu.com/s?wd=" },
   github: { name: "GitHub", url: "https://github.com/search?q=" },
+  bilibili: { name: "Bilibili", url: "https://search.bilibili.com/all?keyword=" },
+  docker: { name: "Docker", url: "https://hub.docker.com/search?q=" },
 };
 
 const SEARCH_HISTORY_KEY = "chisa-nav-search-history-v1";
@@ -17,6 +20,7 @@ const state = {
   suggestions: [],
   activeSuggestionIndex: -1,
   suggestionRequestId: 0,
+  searchEngine: "google",
   activeCategory: localStorage.getItem("chisa-nav-active-category") || "all",
 };
 
@@ -26,12 +30,45 @@ const categoryBar = document.querySelector("#categoryBar");
 const categoryTabs = document.querySelector("#categoryTabs");
 const searchForm = document.querySelector("#searchForm");
 const searchInput = document.querySelector("#searchInput");
-const searchEngine = document.querySelector("#searchEngine");
+const engineTabs = document.querySelector("#engineTabs");
 const searchInputWrap = document.querySelector("#searchInputWrap");
 const suggestionList = document.querySelector("#suggestionList");
 const suggestionStatus = document.querySelector("#suggestionStatus");
 const themeButton = document.querySelector("#themeButton");
 let suggestionTimer = null;
+
+// 共用一张位移图。红、绿通道分别控制横纵采样，中心不偏移，边缘向内折射。
+function setupGlassFilter() {
+  if (!CSS.supports("backdrop-filter", "url(#glass-refraction)")) return;
+
+  const map = document.createElement("canvas");
+  map.width = 512;
+  map.height = 128;
+  const context = map.getContext("2d");
+  if (!context) return;
+  const pixels = context.createImageData(map.width, map.height);
+  function displacement(distance) {
+    const t = Math.max(0, 1 - distance / 14);
+    return 128 * t * t;
+  }
+  for (let y = 0; y < map.height; y++) {
+    for (let x = 0; x < map.width; x++) {
+      const i = (y * map.width + x) * 4;
+      pixels.data[i] = 128 + displacement(x) - displacement(map.width - 1 - x);
+      pixels.data[i + 1] = 128 + displacement(y) - displacement(map.height - 1 - y);
+      pixels.data[i + 3] = 255;
+    }
+  }
+  context.putImageData(pixels, 0, 0);
+  document.body.insertAdjacentHTML("afterbegin", `
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+      <filter id="glass-refraction" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feImage href="${map.toDataURL()}" width="100%" height="100%" preserveAspectRatio="none" result="map"/>
+        <feDisplacementMap in="SourceGraphic" in2="map" scale="28" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+    </svg>`);
+  root.style.setProperty("--refraction", "url(#glass-refraction)");
+}
 
 function applyTheme(theme) {
   const requested = ["auto", "light", "dark"].includes(theme) ? theme : "auto";
@@ -42,7 +79,7 @@ function applyTheme(theme) {
   localStorage.setItem("chisa-nav-theme", requested);
 
   const themeMeta = document.querySelector('meta[name="theme-color"]');
-  if (themeMeta) themeMeta.setAttribute("content", resolved === "dark" ? "#171b24" : "#f4f6fa");
+  if (themeMeta) themeMeta.setAttribute("content", resolved === "dark" ? "#060b14" : "#172334");
 
   if (themeButton) {
     themeButton.disabled = false;
@@ -243,6 +280,39 @@ function renderNavigation() {
   navigationRoot.append(dashboard);
 }
 
+function preferredEngine() {
+  const saved = localStorage.getItem("chisa-nav-search-engine");
+  return [saved, state.settings.default_search_engine].find((key) => Object.hasOwn(searchEngines, key)) || "google";
+}
+
+function selectEngine(key) {
+  dismissSuggestions();
+  state.searchEngine = key;
+  for (const button of engineTabs.children) {
+    button.setAttribute("aria-pressed", String(button.value === key));
+  }
+  const selected = engineTabs.querySelector('[aria-pressed="true"]');
+  engineTabs.scrollLeft = selected.offsetLeft - (engineTabs.clientWidth - selected.offsetWidth) / 2;
+  searchInput.placeholder = key === "site" ? "搜索站内收藏…" : `${searchEngines[key].name} 搜索…`;
+}
+
+function setupEngineTabs() {
+  for (const [key, engine] of Object.entries(searchEngines)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.value = key;
+    button.textContent = engine.name;
+    button.addEventListener("click", () => {
+      selectEngine(key);
+      localStorage.setItem("chisa-nav-search-engine", key);
+      if (document.activeElement === searchInput) scheduleSuggestions();
+      else searchInput.focus();
+    });
+    engineTabs.append(button);
+  }
+  selectEngine(preferredEngine());
+}
+
 function applySettings() {
   const settings = state.settings;
   document.title = settings.site_title || "浅咲导航";
@@ -252,15 +322,14 @@ function applySettings() {
   const blur = Math.min(40, Math.max(0, Number(settings.card_blur ?? 18)));
   root.style.setProperty("--card-opacity", String(opacity));
   root.style.setProperty("--card-blur", `${blur}px`);
-  root.style.setProperty("--background-blur", `${blur}px`);
   if (settings.background_url) {
     root.style.setProperty("--custom-background", `url("${String(settings.background_url).replaceAll('"', '\\"')}")`);
   } else {
     root.style.removeProperty("--custom-background");
   }
 
-  const savedEngine = localStorage.getItem("chisa-nav-search-engine");
-  searchEngine.value = savedEngine && searchEngines[savedEngine] ? savedEngine : settings.default_search_engine || "google";
+  selectEngine(preferredEngine());
+  if (document.activeElement === searchInput) scheduleSuggestions();
   applyTheme(localStorage.getItem("chisa-nav-theme") || settings.default_theme || "auto");
 }
 
@@ -299,9 +368,14 @@ function normalizeSearchText(value) {
   return String(value || "").trim().toLocaleLowerCase("zh-CN");
 }
 
+// 站内记录单独保存，避免私有收藏关键词混入外部搜索历史。
+function searchHistoryKey() {
+  return state.searchEngine === "site" ? `${SEARCH_HISTORY_KEY}-site` : SEARCH_HISTORY_KEY;
+}
+
 function readSearchHistory() {
   try {
-    const value = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) || "[]");
+    const value = JSON.parse(localStorage.getItem(searchHistoryKey()) || "[]");
     if (!Array.isArray(value)) return [];
     return value
       .filter((item) => item && typeof item.query === "string")
@@ -311,7 +385,8 @@ function readSearchHistory() {
         lastUsed: Number(item.lastUsed) || 0,
       }))
       .filter((item) => item.query);
-  } catch {
+  } catch (error) {
+    console.warn("读取搜索历史失败", error.name);
     return [];
   }
 }
@@ -330,10 +405,14 @@ function rememberSearch(query) {
     history.push({ query: cleaned, count: 1, lastUsed: Date.now() });
   }
   history.sort((a, b) => b.lastUsed - a.lastUsed || b.count - a.count);
-  localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(history.slice(0, MAX_SEARCH_HISTORY)));
+  try {
+    localStorage.setItem(searchHistoryKey(), JSON.stringify(history.slice(0, MAX_SEARCH_HISTORY)));
+  } catch (error) {
+    console.warn("保存搜索历史失败", error.name);
+  }
 }
 
-function localLinkSuggestions(query) {
+function localLinkSuggestions(query, limit = 6) {
   const normalized = normalizeSearchText(query);
   if (!normalized) return [];
 
@@ -357,7 +436,7 @@ function localLinkSuggestions(query) {
     })
     .filter((item) => Number.isFinite(item.score))
     .sort((a, b) => a.score - b.score || Number(a.link.sort_order || 0) - Number(b.link.sort_order || 0))
-    .slice(0, 6)
+    .slice(0, limit)
     .map(({ link }) => ({
       type: "link",
       text: link.title,
@@ -370,9 +449,13 @@ function localLinkSuggestions(query) {
 
 function historySuggestions(query) {
   const normalized = normalizeSearchText(query);
-  if (!normalized) return [];
+  const history = readSearchHistory();
+  if (!normalized) {
+    return history.slice(0, MAX_SUGGESTIONS)
+      .map((item) => ({ type: "history", text: item.query, detail: "搜索历史" }));
+  }
 
-  return readSearchHistory()
+  return history
     .map((item) => {
       const value = normalizeSearchText(item.query);
       let score = Number.POSITIVE_INFINITY;
@@ -412,13 +495,23 @@ function suggestionIcon(item) {
 }
 
 function renderSuggestions(items) {
-  state.suggestions = items.slice(0, MAX_SUGGESTIONS);
+  const siteSearch = state.searchEngine === "site";
+  state.suggestions = siteSearch ? items : items.slice(0, MAX_SUGGESTIONS);
   state.activeSuggestionIndex = -1;
+  searchInput.removeAttribute("aria-activedescendant");
   suggestionList.innerHTML = "";
 
-  if (!state.suggestions.length || !searchInput.value.trim()) {
+  if (!state.suggestions.length && (!siteSearch || !searchInput.value.trim())) {
     closeSuggestions();
     return;
+  }
+
+  if (!state.suggestions.length) {
+    const empty = document.createElement("li");
+    empty.className = "suggestion-empty";
+    empty.setAttribute("role", "presentation");
+    empty.textContent = "未找到匹配的站内收藏";
+    suggestionList.append(empty);
   }
 
   state.suggestions.forEach((item, index) => {
@@ -456,7 +549,7 @@ function renderSuggestions(items) {
 
     const action = document.createElement("span");
     action.className = "suggestion-action";
-    action.textContent = item.type === "link" ? "打开" : searchEngines[searchEngine.value]?.name || "搜索";
+    action.textContent = item.type === "link" ? "打开" : searchEngines[state.searchEngine].name;
 
     option.append(iconWrap, copy, action);
     option.addEventListener("pointerdown", (event) => event.preventDefault());
@@ -467,7 +560,8 @@ function renderSuggestions(items) {
 
   suggestionList.hidden = false;
   searchInput.setAttribute("aria-expanded", "true");
-  suggestionStatus.textContent = `找到 ${state.suggestions.length} 条建议`;
+  const label = searchInput.value.trim() ? "建议" : "搜索历史";
+  suggestionStatus.textContent = `找到 ${state.suggestions.length} 条${label}`;
 }
 
 function setActiveSuggestion(index) {
@@ -484,6 +578,13 @@ function setActiveSuggestion(index) {
   options[nextIndex]?.scrollIntoView({ block: "nearest" });
 }
 
+// 主动关闭或切换引擎时，让待执行的计时器和未返回的联想结果一起失效。
+function dismissSuggestions() {
+  window.clearTimeout(suggestionTimer);
+  state.suggestionRequestId++;
+  closeSuggestions();
+}
+
 function closeSuggestions() {
   suggestionList.hidden = true;
   suggestionList.innerHTML = "";
@@ -498,8 +599,13 @@ function performSearch(query) {
   const cleaned = String(query || "").trim();
   if (!cleaned) return searchInput.focus();
   rememberSearch(cleaned);
-  closeSuggestions();
-  const engine = searchEngines[searchEngine.value] || searchEngines.google;
+  if (state.searchEngine === "site") {
+    searchInput.focus();
+    window.clearTimeout(suggestionTimer);
+    return updateSuggestions();
+  }
+  dismissSuggestions();
+  const engine = searchEngines[state.searchEngine];
   window.location.href = engine.url + encodeURIComponent(cleaned);
 }
 
@@ -508,7 +614,7 @@ function activateSuggestion(index) {
   if (!item) return;
 
   if (item.type === "link" && item.url) {
-    closeSuggestions();
+    dismissSuggestions();
     if (item.openInNewTab) {
       window.open(item.url, "_blank", "noopener,noreferrer");
       searchInput.select();
@@ -579,7 +685,7 @@ function fetchGoogleSuggestionsJsonp(query, requestId) {
 
 async function fetchOnlineSuggestions(query, requestId) {
   try {
-    const params = new URLSearchParams({ q: query, engine: searchEngine.value });
+    const params = new URLSearchParams({ q: query, engine: state.searchEngine });
     const response = await fetch(`/api/suggest?${params}`, {
       headers: { Accept: "application/json" },
       cache: "no-store",
@@ -593,7 +699,7 @@ async function fetchOnlineSuggestions(query, requestId) {
     // 同源 Worker 联想接口不可用时，Google 模式继续使用浏览器 JSONP 兜底。
   }
 
-  if (searchEngine.value === "google") {
+  if (requestId === state.suggestionRequestId && state.searchEngine === "google") {
     return fetchGoogleSuggestionsJsonp(query, requestId);
   }
   return [];
@@ -603,13 +709,18 @@ async function updateSuggestions() {
   const query = searchInput.value.trim();
   const requestId = ++state.suggestionRequestId;
   if (!query) {
-    closeSuggestions();
+    renderSuggestions(historySuggestions(""));
     return;
   }
 
+  if (state.searchEngine === "site") {
+    renderSuggestions(localLinkSuggestions(query, state.links.length));
+    return;
+  }
   const links = localLinkSuggestions(query);
   const history = historySuggestions(query);
   renderSuggestions(mergeSuggestions(links, history));
+  if (state.searchEngine === "bilibili" || state.searchEngine === "docker") return;
 
   const online = await fetchOnlineSuggestions(query, requestId);
   if (requestId !== state.suggestionRequestId || searchInput.value.trim() !== query) return;
@@ -617,7 +728,8 @@ async function updateSuggestions() {
 }
 
 function scheduleSuggestions() {
-  window.clearTimeout(suggestionTimer);
+  dismissSuggestions();
+  if (!searchInput.value.trim()) return updateSuggestions();
   suggestionTimer = window.setTimeout(updateSuggestions, SUGGEST_DEBOUNCE_MS);
 }
 
@@ -630,11 +742,18 @@ searchForm.addEventListener("submit", (event) => {
   performSearch(searchInput.value);
 });
 
-searchInput.addEventListener("input", scheduleSuggestions);
-searchInput.addEventListener("focus", () => {
-  if (searchInput.value.trim()) scheduleSuggestions();
+searchInput.addEventListener("input", (event) => {
+  if (event.isComposing) dismissSuggestions();
+  else scheduleSuggestions();
 });
+searchInput.addEventListener("compositionend", scheduleSuggestions);
+searchInput.addEventListener("focus", scheduleSuggestions);
+searchInput.addEventListener("click", () => {
+  if (suggestionList.hidden && !searchInput.value.trim()) scheduleSuggestions();
+});
+searchInput.addEventListener("blur", dismissSuggestions);
 searchInput.addEventListener("keydown", (event) => {
+  if (event.isComposing || event.keyCode === 229) return;
   if (event.key === "ArrowDown") {
     if (!state.suggestions.length) return;
     event.preventDefault();
@@ -644,27 +763,36 @@ searchInput.addEventListener("keydown", (event) => {
     event.preventDefault();
     setActiveSuggestion(state.activeSuggestionIndex <= 0 ? state.suggestions.length - 1 : state.activeSuggestionIndex - 1);
   } else if (event.key === "Escape") {
-    closeSuggestions();
+    // 先关下拉，避免原生搜索框同时清空并再次弹出历史。
+    if (!suggestionList.hidden) event.preventDefault();
+    dismissSuggestions();
   }
-});
-
-searchEngine.addEventListener("change", () => {
-  localStorage.setItem("chisa-nav-search-engine", searchEngine.value);
-  searchInput.focus();
-  if (searchInput.value.trim()) scheduleSuggestions();
 });
 
 themeButton?.addEventListener("click", cycleTheme);
 
 document.addEventListener("pointerdown", (event) => {
-  if (!searchInputWrap.contains(event.target) && event.target !== searchEngine) closeSuggestions();
+  if (!searchInputWrap.contains(event.target) && !engineTabs.contains(event.target)) dismissSuggestions();
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
-    event.preventDefault();
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+  const target = document.activeElement;
+  if (target?.isContentEditable || target?.closest('input, textarea, select, [role="textbox"]')) return;
+
+  // 输入法和组合键由浏览器处理，只把输入焦点交给搜索框。
+  if (event.key === "Process" || event.key === "Dead" || event.keyCode === 229) {
     searchInput.focus();
+    return;
   }
+  if (event.key.length !== 1 || event.key === " ") return;
+  event.preventDefault();
+  searchInput.focus();
+  if (event.key === "/") return;
+
+  // 首次按键发生在输入框外，显式插入一次，避免丢字或重复。
+  searchInput.setRangeText(event.key, searchInput.selectionStart, searchInput.selectionEnd, "end");
+  searchInput.dispatchEvent(new Event("input", { bubbles: true }));
 });
 
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
@@ -672,5 +800,13 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
   if (current === "auto") applyTheme("auto");
 });
 
+setupEngineTabs();
 setInterval(updateClock, 30_000);
 loadNavigation();
+
+// 部分隐私设置会阻止读取画布，此时保留 CSS 玻璃效果。
+try {
+  setupGlassFilter();
+} catch (error) {
+  console.warn("玻璃折射初始化失败，已使用基础玻璃样式", error);
+}

@@ -114,11 +114,21 @@
           <label><span>网站标题</span><input name="site_title" maxlength="100"></label>
           <label><span>问候名称</span><input name="greeting_name" maxlength="100"></label>
           <label class="full"><span>副标题</span><input name="site_subtitle" maxlength="100"></label>
-          <label class="full"><span>背景图片 URL</span><input name="background_url" type="url" placeholder="https://..."><small>留空则使用默认浅粉渐变背景。</small></label>
-          <label><span>默认搜索引擎</span><select name="default_search_engine"><option value="google">Google</option><option value="bing">Bing</option><option value="baidu">百度</option><option value="github">GitHub</option></select></label>
+          <label class="full"><span>背景图片 URL</span><input name="background_url" type="url" placeholder="https://..."><small>留空则使用内置月球壁纸。</small></label>
+          <label><span>默认搜索引擎</span>
+            <select name="default_search_engine">
+              <option value="site">站内</option>
+              <option value="google" selected>Google</option>
+              <option value="bing">Bing</option>
+              <option value="baidu">百度</option>
+              <option value="github">GitHub</option>
+              <option value="bilibili">Bilibili</option>
+              <option value="docker">Docker</option>
+            </select>
+          </label>
           <label><span>默认主题</span><select name="default_theme"><option value="auto">跟随系统</option><option value="light">日间</option><option value="dark">夜间</option></select></label>
-          <label><span>卡片透明度 <b id="opacityValue">0.78</b></span><input name="card_opacity" type="range" min="0.2" max="1" step="0.01"></label>
-          <label><span>背景模糊 <b id="blurValue">18px</b></span><input name="card_blur" type="range" min="0" max="40" step="1"></label>
+          <label><span>玻璃底色强度 <b id="opacityValue">0.78</b></span><input name="card_opacity" type="range" min="0.2" max="1" step="0.01"></label>
+          <label><span>玻璃模糊 <b id="blurValue">18px</b></span><input name="card_blur" type="range" min="0" max="40" step="1"></label>
           <div class="form-actions full"><button class="primary-button compact" type="submit">保存外观设置</button></div>
         </form>
       </section>

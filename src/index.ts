@@ -662,7 +662,7 @@ async function updateSettings(request: Request, env: Env, session: SessionInfo):
     if (["site_title", "site_subtitle", "greeting_name"].includes(key)) {
       value = cleanText(value, 0, 100, key, true);
     } else if (key === "default_search_engine") {
-      if (!["google", "bing", "baidu", "github"].includes(value)) value = "google";
+      if (!["site", "google", "bing", "baidu", "github", "bilibili", "docker"].includes(value)) value = "google";
     } else if (key === "default_theme") {
       if (!["auto", "light", "dark"].includes(value)) value = "auto";
     } else if (key === "background_url") {

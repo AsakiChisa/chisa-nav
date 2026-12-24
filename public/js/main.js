@@ -38,94 +38,17 @@ const themeButton = document.querySelector("#themeButton");
 let suggestionTimer = null;
 let suggestionController = null;
 
-// 用圆角矩形的法线决定采样方向。中心保持中性灰，只有弧面向内折射壁纸。
-function createGlassMap(width, height, radius) {
-  const map = document.createElement("canvas");
-  // 位移变化平滑，半分辨率足够；限制超长收藏分组的画布大小。
-  map.width = Math.min(1024, Math.ceil(width / 2));
-  map.height = Math.min(1024, Math.ceil(height / 2));
-  const context = map.getContext("2d");
-  if (!context) throw new Error("无法创建玻璃位移图");
-  const pixels = context.createImageData(map.width, map.height);
-  const bevel = Math.min(15, radius * .8);
-  const halfWidth = width / 2 - radius;
-  const halfHeight = height / 2 - radius;
-
-  for (let y = 0; y < map.height; y++) {
-    const py = (y + .5) * height / map.height - height / 2;
-    const dy = py - Math.max(-halfHeight, Math.min(halfHeight, py));
-    for (let x = 0; x < map.width; x++) {
-      const px = (x + .5) * width / map.width - width / 2;
-      const dx = px - Math.max(-halfWidth, Math.min(halfWidth, px));
-      const length = Math.sqrt(dx * dx + dy * dy);
-      const depth = Math.max(0, radius - length);
-      // 余弦曲线让折射在内沿平滑归零，避免硬折线。
-      const shift = depth < bevel ? 63 * (1 + Math.cos(Math.PI * depth / bevel)) / length : 0;
-      const i = (y * map.width + x) * 4;
-      pixels.data[i] = 128 - dx * shift;
-      pixels.data[i + 1] = 128 - dy * shift;
-      pixels.data[i + 3] = 255;
-    }
-  }
-  context.putImageData(pixels, 0, 0);
-  return map.toDataURL();
-}
-
-const glassFilters = document.querySelector("#glassFilters");
-function refreshGlassFilters() {
-  const used = new Set();
+// 仅在顶部控件上跟随指针显示反光，不改变壁纸采样位置。
+function setupGlassHighlight() {
+  const motion = window.matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
   for (const panel of document.querySelectorAll(".glass")) {
-    const width = panel.offsetWidth;
-    const height = panel.offsetHeight;
-    if (!width || !height) continue;
-    const radius = Math.min(width / 2, height / 2, parseFloat(getComputedStyle(panel).borderTopLeftRadius));
-    const id = `lens-${width}-${height}-${radius * 2}`;
-    if (!document.getElementById(id)) {
-      const map = createGlassMap(width, height, radius);
-      glassFilters.insertAdjacentHTML("beforeend", `
-        <filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
-          <feImage href="${map}" width="100%" height="100%" preserveAspectRatio="none" result="map"/>
-          <feDisplacementMap in="SourceGraphic" in2="map" scale="26" xChannelSelector="R" yChannelSelector="G"/>
-        </filter>`);
-    }
-    used.add(id);
-    panel.style.setProperty("--refraction", `url(#${id})`);
-  }
-  // 同尺寸面板共用滤镜，窗口缩放或站内筛选后释放旧位移图。
-  for (const filter of [...glassFilters.children]) {
-    if (!used.has(filter.id)) filter.remove();
-  }
-}
-
-let glassObserver;
-function observeGlass() {
-  if (!glassObserver) return;
-  glassObserver.disconnect();
-  document.querySelectorAll(".glass").forEach((panel) => glassObserver.observe(panel));
-}
-
-function setupGlassFilter() {
-  if (window.matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)").matches) {
-    document.addEventListener("pointermove", (event) => {
-      const panel = event.target.closest(".glass");
-      if (!panel || suggestionPanel.contains(event.target)) return;
+    panel.addEventListener("pointermove", (event) => {
+      if (!motion.matches || suggestionPanel.contains(event.target)) return;
       const rect = panel.getBoundingClientRect();
       panel.style.setProperty("--light-x", `${event.clientX - rect.left}px`);
       panel.style.setProperty("--light-y", `${event.clientY - rect.top}px`);
     }, { passive: true });
   }
-
-  if (!window.ResizeObserver || !CSS.supports("backdrop-filter", "url(#lens)")) return;
-  glassObserver = new ResizeObserver(() => {
-    try {
-      refreshGlassFilters();
-    } catch (error) {
-      glassObserver.disconnect();
-      glassObserver = null;
-      console.warn("无法生成折射效果，已保留基础玻璃样式", error);
-    }
-  });
-  observeGlass();
 }
 
 function applyTheme(theme) {
@@ -234,7 +157,7 @@ function renderDashboardGroup(group, links, template) {
   }
 
   const list = document.createElement("div");
-  list.className = "dashboard-link-list glass";
+  list.className = "dashboard-link-list";
   for (const link of links) {
     list.append(createDashboardLinkCard(link, group, template));
   }
@@ -261,12 +184,10 @@ function renderNavigation(query = "") {
     navigationRoot.innerHTML = query
       ? '<div class="empty-state">未找到匹配的站内收藏</div>'
       : '<div class="empty-state">还没有导航入口，请前往管理后台添加。</div>';
-    observeGlass();
     return;
   }
 
   navigationRoot.append(dashboard);
-  observeGlass();
 }
 
 function preferredEngine() {
@@ -358,14 +279,13 @@ function normalizeSearchText(value) {
   return String(value || "").trim().toLocaleLowerCase("zh-CN");
 }
 
-// 沿用站内的存储键。旧的混合记录没有来源，保留原数据但不归入任一引擎。
 function searchHistoryKey() {
   return `${SEARCH_HISTORY_KEY}-${state.searchEngine}`;
 }
 
-function readSearchHistory() {
+function readHistoryEntries(key) {
   try {
-    const value = JSON.parse(localStorage.getItem(searchHistoryKey()) || "[]");
+    const value = JSON.parse(localStorage.getItem(key) || "[]");
     if (!Array.isArray(value)) return [];
     return value
       .filter((item) => item && typeof item.query === "string")
@@ -379,6 +299,25 @@ function readSearchHistory() {
     console.warn("读取搜索历史失败", error.name);
     return [];
   }
+}
+
+function readSearchHistory() {
+  const history = readHistoryEntries(searchHistoryKey());
+  if (state.searchEngine !== "google") return history;
+
+  // 旧版的共享记录只归入 Google。保留原存储，按时间去重，避免覆盖新版记录。
+  const legacy = readHistoryEntries(SEARCH_HISTORY_KEY);
+  if (!legacy.length) return history;
+  const seen = new Set();
+  return history.concat(legacy)
+    .sort((a, b) => b.lastUsed - a.lastUsed)
+    .filter((item) => {
+      const key = normalizeSearchText(item.query);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, MAX_SEARCH_HISTORY);
 }
 
 function rememberSearch(query) {
@@ -702,4 +641,4 @@ setupEngineTabs();
 setInterval(updateClock, 30_000);
 loadNavigation();
 
-setupGlassFilter();
+setupGlassHighlight();

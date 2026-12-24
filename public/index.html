@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/css/appearance.css">
 </head>
 <body>
-  <div class="background-layer" aria-hidden="true"><canvas id="glassCanvas"></canvas></div>
+  <div class="background-layer" aria-hidden="true"></div>
   <main class="page-shell">
     <header class="hero">
       <div>
@@ -86,11 +86,10 @@
       <label>壁纸压暗 <output for="dim"></output><input id="dim" type="range" min="0" max="85" value="28"></label>
     </section>
     <section>
-      <h3>按钮 · 液态玻璃</h3>
-      <p id="glassStatus" hidden>当前使用兼容样式，可更换本地图片或检查 WebGL2 支持。</p>
-      <label>边缘折射 <output for="bend"></output><input id="bend" type="range" value="55"></label>
-      <label>磨砂程度 <output for="frost"></output><input id="frost" type="range" value="8"></label>
-      <label>高光强度 <output for="shine"></output><input id="shine" type="range" value="50"></label>
+      <h3>雾化玻璃</h3>
+      <label>模糊程度 <output for="blur"></output><input id="blur" type="range" min="0" max="40" value="18"></label>
+      <label>底色强度 <output for="opacity"></output><input id="opacity" type="range" min="0" max="100" value="78"></label>
+      <label>柔光强度 <output for="glow"></output><input id="glow" type="range" min="0" max="100" value="25"></label>
     </section>
     <section>
       <h3>全屏时钟</h3>

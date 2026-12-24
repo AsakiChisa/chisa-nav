@@ -354,7 +354,7 @@ function bindLinkDrag() {
 
 function updateRangeLabels() {
   const form = document.querySelector("#settingsForm");
-  document.querySelector("#opacityValue").textContent = Number(form.elements.card_opacity.value || 0.78).toFixed(2);
+  document.querySelector("#opacityValue").textContent = Math.round(Number(form.elements.card_opacity.value) * 100) + "%";
   document.querySelector("#blurValue").textContent = `${form.elements.card_blur.value || 18}px`;
 }
 

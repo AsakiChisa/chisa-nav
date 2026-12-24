@@ -668,7 +668,7 @@ async function updateSettings(request: Request, env: Env, session: SessionInfo):
     } else if (key === "background_url") {
       value = cleanOptionalUrl(value, 2000);
     } else if (key === "card_opacity") {
-      const n = clampNumber(value, 0.2, 1, 0.78);
+      const n = clampNumber(value, 0, 1, 0.78);
       value = String(n);
       type = "number";
     } else if (key === "card_blur") {

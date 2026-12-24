@@ -36,30 +36,17 @@
 }
 .home-tools .icon-button { width: 38px; padding: 0; font-size: 17px; }
 
-/* 文字和交互留在 DOM，玻璃画布仅负责按钮下方的光学效果。 */
-.home-tools button, .link-card, .clock-tools button {
-  background: linear-gradient(145deg, #ffffff18, transparent 60%), var(--glass-tint);
-  -webkit-backdrop-filter: blur(var(--fallback-blur, calc(var(--card-blur) / 6))) saturate(125%);
-  backdrop-filter: blur(var(--fallback-blur, calc(var(--card-blur) / 6))) saturate(125%);
-  box-shadow: inset 0 1px 0 var(--line-strong), inset 0 0 0 1px var(--line), 0 4px 14px #0002;
+.home-tools button, .clock-tools button {
+  background: rgba(16, 26, 43, .54);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
-.has-glass :is(.home-tools button, .link-card, .clock-tools button) {
-  background: linear-gradient(158deg, #ffffff0d, transparent 54%), rgb(6 14 28 / calc(.08 * var(--card-opacity)));
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: inset 0 0 0 1px #ffffff26, inset 0 1px 3px #ffffff13, 0 4px 16px #02071826;
-}
-.has-glass :is(.engine-tabs button[aria-pressed="true"], .search-panel button) {
-  background: var(--selected);
-  box-shadow: inset 0 0 0 1px #ffffff45, 0 2px 6px #060c1e38;
-}
-:is(.home-tools button, .clock-tools button, .link-card):is(:hover, :focus-visible),
-.has-glass .search-panel button:hover {
-  background-color: var(--surface-hover);
-  box-shadow: inset 0 0 0 1px var(--line-strong), 0 4px 16px #02071830;
+.home-tools button:hover, .clock-tools button:hover {
+  background: rgba(48, 63, 85, .8);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 #appearance {
+  color: white;
   position: fixed;
   z-index: 8;
   top: max(20px, env(safe-area-inset-top));
@@ -73,8 +60,8 @@
   border-radius: 28px;
   padding: 16px;
   background: rgba(18, 25, 44, .82);
-  -webkit-backdrop-filter: blur(30px) saturate(145%);
-  backdrop-filter: blur(30px) saturate(145%);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   box-shadow: inset 0 1px #ffffff24, 0 14px 50px #01061866;
   font-size: 14px;
 }
@@ -127,6 +114,7 @@
 }
 #previewClock { margin-top: 12px; }
 #appearanceNotice {
+  color: white;
   position: fixed;
   left: 50%;
   bottom: 12%;
@@ -142,6 +130,7 @@
 .clock-mode { overflow: hidden; }
 .clock-mode .page-shell { visibility: hidden; }
 #clockView:not([hidden]) {
+  color: white;
   position: fixed;
   inset: 0;
   display: flex;

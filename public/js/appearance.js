@@ -1,5 +1,3 @@
-import { createButtonGlass } from "./glass.js";
-
 const root = document.documentElement;
 const byId = (id) => document.getElementById(id);
 const drawer = byId("appearance");
@@ -51,7 +49,7 @@ async function stillImage(file) {
   return blob;
 }
 
-function setupWallpaper(glass, defaultUrl) {
+function setupWallpaper() {
   const input = byId("wallpaperFile");
   const restore = byId("restoreWallpaper");
   let localUrl;
@@ -63,7 +61,6 @@ function setupWallpaper(glass, defaultUrl) {
     if (localUrl) root.style.setProperty("--local-wallpaper", 'url("' + localUrl + '")');
     else root.style.removeProperty("--local-wallpaper");
     restore.disabled = !localUrl;
-    glass.setWallpaper(localUrl || defaultUrl);
   }
 
   async function replace(file) {
@@ -111,7 +108,7 @@ function toggleDrawer(open) {
   if (open) byId("closeAppearance").focus({ preventScroll: true });
 }
 
-function setupClock(glass) {
+function setupClock() {
   const zoom = byId("zoom");
   const toggle = byId("toggleFullscreen");
   const timeFormat = new Intl.DateTimeFormat("zh-CN", { timeStyle: "medium", hourCycle: "h23" });
@@ -145,7 +142,6 @@ function setupClock(glass) {
     tick();
     timer = setInterval(tick, 1000);
     byId("exitClock").focus({ preventScroll: true });
-    glass.refresh();
     if (document.fullscreenEnabled && !document.fullscreenElement) fullscreen();
   }
 
@@ -157,7 +153,6 @@ function setupClock(glass) {
     if (document.fullscreenElement) fullscreen();
     if (returnToDrawer) toggleDrawer(true);
     else byId("openClock").focus({ preventScroll: true });
-    glass.refresh();
   }
 
   function changeZoom(direction) {
@@ -177,7 +172,6 @@ function setupClock(glass) {
     // 原生全屏会拦截 Esc。只有主动切换到窗口模式才继续显示大时钟。
     if (!document.fullscreenElement && !stayInClock) closeClock();
     toggle.textContent = document.fullscreenElement ? "窗口" : "全屏";
-    glass.refresh();
   });
   clock.addEventListener("click", (event) => {
     if (!event.target.closest(".clock-tools")) closeClock();
@@ -202,32 +196,35 @@ function setupClock(glass) {
   });
 }
 
-export function setupAppearance(settings) {
-  const glass = createButtonGlass(settings);
+export function setupAppearance(settings, setGlowStrength) {
   byId("openAppearance").addEventListener("click", () => toggleDrawer(drawer.hidden));
   byId("closeAppearance").addEventListener("click", () => toggleDrawer(false));
   document.addEventListener("pointerdown", (event) => {
     if (!drawer.hidden && !drawer.contains(event.target) && !event.target.closest("#openAppearance")) toggleDrawer(false);
   });
 
-  byId("frost").value = Math.round((settings.card_blur ?? 18) * .45);
+  byId("blur").value = settings.card_blur ?? 18;
+  byId("opacity").value = Math.round((settings.card_opacity ?? .78) * 100);
   for (const input of drawer.querySelectorAll("input[type=range]")) {
     const key = "chisa-nav-appearance-" + input.id;
     const saved = localStorage.getItem(key);
     if (saved !== null) input.value = saved;
     function apply() {
-      const percent = input.value + "%";
-      drawer.querySelector('output[for="' + input.id + '"]').textContent = percent;
+      const value = input.value + (input.id === "blur" ? "px" : "%");
+      drawer.querySelector('output[for="' + input.id + '"]').textContent = value;
       if (input.id === "dim") {
-        root.style.setProperty("--wallpaper-dim", "rgb(4 10 22 / " + percent + ")");
+        root.style.setProperty("--wallpaper-dim", "rgb(4 10 22 / " + value + ")");
       } else if (input.id === "zoom") {
         root.style.setProperty("--clock-zoom", input.valueAsNumber / 100);
-        byId("clockScale").textContent = percent;
+        byId("clockScale").textContent = value;
         byId("zoomIn").disabled = input.value === input.max;
         byId("zoomOut").disabled = input.value === input.min;
-      } else {
-        if (input.id === "frost") root.style.setProperty("--fallback-blur", input.valueAsNumber * .16 + "px");
-        glass.refresh();
+      } else if (input.id === "blur") {
+        root.style.setProperty("--card-blur", value);
+      } else if (input.id === "opacity") {
+        root.style.setProperty("--card-opacity", input.valueAsNumber / 100);
+      } else if (input.id === "glow") {
+        setGlowStrength(input.valueAsNumber);
       }
     }
     if (input.id === "dim" && saved === null) {
@@ -249,6 +246,6 @@ export function setupAppearance(settings) {
       }
     });
   }
-  setupClock(glass);
-  setupWallpaper(glass, settings.background_url || "/moon.jpg");
+  setupClock();
+  setupWallpaper();
 }

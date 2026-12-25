@@ -49,9 +49,23 @@ async function stillImage(file) {
   return blob;
 }
 
-function setupWallpaper() {
+async function presetImage(id) {
+  const name = id + ".webp";
+  const response = await fetch("/wallpapers/" + name, { mode: "same-origin" });
+  if (!response.ok) throw new Error("加载壁纸失败：" + response.status);
+  const blob = await response.blob();
+  // 先验证可解码，再用文件名标记预设。File 兼容管理后台原有的 Blob 读取逻辑。
+  const image = await createImageBitmap(blob);
+  image.close();
+  return new File([blob], name, { type: blob.type });
+}
+
+function setupWallpaper(defaultUrl) {
   const input = byId("wallpaperFile");
   const restore = byId("restoreWallpaper");
+  const picker = byId("wallpaperPicker");
+  const status = byId("wallpaperStatus");
+  const presets = byId("wallpaperGrid").querySelectorAll("[data-preset]");
   let localUrl;
   let pending = false;
 
@@ -61,32 +75,68 @@ function setupWallpaper() {
     if (localUrl) root.style.setProperty("--local-wallpaper", 'url("' + localUrl + '")');
     else root.style.removeProperty("--local-wallpaper");
     restore.disabled = !localUrl;
+    for (const button of presets) {
+      const id = button.dataset.preset;
+      button.setAttribute("aria-pressed", String(blob ? blob.name === id + ".webp" : id === "default"));
+    }
   }
 
-  async function replace(file) {
-    if (pending) return notify("正在处理壁纸，请稍候");
+  function report(message) {
+    if (picker.open) status.textContent = message;
+    else notify(message);
+  }
+
+  async function replace(source) {
+    if (pending) return report("正在处理壁纸，请稍候");
     pending = true;
+    status.textContent = "正在切换壁纸…";
     try {
-      const blob = file ? await stillImage(file) : null;
+      let blob = null;
+      if (typeof source !== "string") blob = await stillImage(source);
+      else if (source !== "default") blob = await presetImage(source);
       await wallpaperStore(blob);
       display(blob);
-      notify(file ? "静态壁纸已保存在本机" : "已恢复默认壁纸");
+      picker.close();
+      notify(blob ? "静态壁纸已保存在本机" : "已恢复默认壁纸");
     } catch (error) {
       console.warn("本地壁纸更新失败", error);
-      notify("壁纸未更改，请检查图片格式和浏览器存储空间");
+      report("壁纸未更改，请检查图片、网络或浏览器存储空间");
     } finally {
       pending = false;
     }
   }
 
-  for (const button of document.querySelectorAll("[data-wallpaper]")) {
-    button.addEventListener("click", () => input.click());
+  function openPicker() {
+    for (const button of presets) {
+      const image = button.querySelector("img");
+      if (!image.src) image.src = button.dataset.preset === "default" && defaultUrl ? defaultUrl : image.dataset.src;
+    }
+    status.textContent = pending ? "正在切换壁纸…" : "";
+    picker.showModal();
   }
+
+  for (const button of document.querySelectorAll("[data-wallpaper]")) {
+    button.addEventListener("click", openPicker);
+  }
+  for (const button of presets) {
+    button.addEventListener("click", () => {
+      if (button.getAttribute("aria-pressed") === "true" && !pending) return picker.close();
+      replace(button.dataset.preset);
+    });
+  }
+  // 弹窗内的按键和点击不触发首页搜索，也不关闭底层的调节面板或时钟。
+  picker.addEventListener("keydown", (event) => event.stopPropagation());
+  picker.addEventListener("pointerdown", (event) => event.stopPropagation());
+  picker.addEventListener("click", (event) => {
+    if (event.target === picker) picker.close();
+  });
+  byId("closeWallpaper").addEventListener("click", () => picker.close());
+  byId("uploadWallpaper").addEventListener("click", () => input.click());
   input.addEventListener("change", () => {
     if (input.files.length) replace(input.files[0]);
     input.value = "";
   });
-  restore.addEventListener("click", () => replace(null));
+  restore.addEventListener("click", () => replace("default"));
   document.addEventListener("dragover", (event) => {
     if (event.dataTransfer.types.includes("Files")) event.preventDefault();
   });
@@ -169,8 +219,12 @@ function setupClock() {
   toggle.hidden = !document.fullscreenEnabled;
   toggle.addEventListener("click", fullscreen);
   document.addEventListener("fullscreenchange", () => {
-    // 原生全屏会拦截 Esc。只有主动切换到窗口模式才继续显示大时钟。
-    if (!document.fullscreenElement && !stayInClock) closeClock();
+    // 浏览器可能拦截 Esc 直接退出全屏，此时也只关闭最上层的壁纸选择框。
+    if (!document.fullscreenElement && !stayInClock) {
+      const picker = byId("wallpaperPicker");
+      if (picker.open) picker.close();
+      else closeClock();
+    }
     toggle.textContent = document.fullscreenElement ? "窗口" : "全屏";
   });
   clock.addEventListener("click", (event) => {
@@ -295,5 +349,5 @@ export function setupAppearance(settings) {
     });
   }
   setupClock();
-  setupWallpaper();
+  setupWallpaper(settings.background_url);
 }

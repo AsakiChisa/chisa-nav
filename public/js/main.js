@@ -463,17 +463,36 @@ function closeSuggestions() {
   suggestionStatus.textContent = "";
 }
 
-function performSearch(query) {
+function getDirectUrl(query) {
+  if (!query.includes(".")) return "";
+  // 只接受域名和可选端口，避免把邮箱、带账号的网址或整句搜索词当成直达地址。
+  const match = query.match(/^(https?:\/\/)?[\p{L}\p{N}.-]+(?::\d+)?(?:[/?#]\S*)?$/iu);
+  if (!match) return "";
+
+  try {
+    const url = new URL(match[1] ? query : "https://" + query);
+    // URL 会把中文域名转换成 Punycode，统一按转换后的域名校验。
+    const { hostname } = url;
+    if (hostname.length > 253 || !/\.(?:[a-z]{2,}|xn--[a-z0-9-]+)$/.test(hostname)) return "";
+    const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+    return hostname.split(".").every((part) => label.test(part)) ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function performSearch(query, allowDirect = true) {
   const cleaned = String(query || "").trim();
   if (!cleaned) return searchInput.focus();
-  rememberSearch(cleaned);
+  const directUrl = allowDirect && state.searchEngine !== "site" && getDirectUrl(cleaned);
+  if (!directUrl) rememberSearch(cleaned);
   if (state.searchEngine === "site") {
     searchInput.focus();
     return scheduleSuggestions();
   }
   dismissSuggestions();
   const engine = searchEngines[state.searchEngine];
-  window.location.href = engine.url + encodeURIComponent(cleaned);
+  window.location.href = directUrl || engine.url + encodeURIComponent(cleaned);
 }
 
 function activateSuggestion(index) {
@@ -481,7 +500,8 @@ function activateSuggestion(index) {
   if (!item) return;
 
   searchInput.value = item.text;
-  performSearch(item.text);
+  // 在线联想来自第三方，选中后仍按关键词搜索。
+  performSearch(item.text, item.type === "history");
 }
 
 function mapOnlineSuggestionStrings(values, detail = "热门联想") {
@@ -571,7 +591,7 @@ function scheduleSuggestions() {
 
   // 非空输入只显示在线关键词。没有专用联想服务的引擎不外发输入内容。
   closeSuggestions();
-  if (engine === "site" || engine === "bilibili" || engine === "docker") return;
+  if (engine === "site" || engine === "bilibili" || engine === "docker" || getDirectUrl(query)) return;
 
   const key = `${engine}:${query}`;
   const cached = suggestionCache.get(key);

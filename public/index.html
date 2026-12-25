@@ -77,7 +77,7 @@
         <h2 id="wallpaperTitle">选择壁纸</h2>
         <button type="button" id="closeWallpaper" aria-label="关闭壁纸选择">×</button>
       </header>
-      <div id="wallpaperGrid">
+      <div id="wallpaperGrid" class="wallpaper-grid">
         <button type="button" data-preset="default">
           <img data-src="/moon.jpg" alt="">
           <span>默认壁纸</span>
@@ -103,9 +103,13 @@
           <span>雨夜城市</span>
         </button>
       </div>
+      <section id="myWallpapers" hidden aria-labelledby="myWallpaperTitle">
+        <h3 id="myWallpaperTitle">我的壁纸</h3>
+        <div id="uploadGrid" class="wallpaper-grid"></div>
+      </section>
       <div class="wallpaper-actions">
         <p id="wallpaperStatus" role="status"></p>
-        <p>支持拖入图片，仅保存在当前浏览器。</p>
+        <p>支持拖入图片。<br>图片仅保存在当前浏览器，清除网站数据后会丢失。</p>
         <input type="file" id="wallpaperFile" accept="image/jpeg,image/png,image/webp,image/avif" hidden>
         <button type="button" id="uploadWallpaper">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
@@ -126,7 +130,7 @@
         <button type="button" data-wallpaper aria-haspopup="dialog" aria-controls="wallpaperPicker">选择壁纸</button>
         <button type="button" id="restoreWallpaper">恢复默认</button>
       </div>
-      <p>可拖入图片，仅保存在当前浏览器。</p>
+      <p>支持拖入图片。<br>图片仅保存在当前浏览器，清除网站数据后会丢失。</p>
       <label>壁纸压暗 <output for="dim"></output><input id="dim" type="range" min="0" max="85" value="28"></label>
     </section>
     <section>

@@ -117,6 +117,7 @@ body:has(#wallpaperPicker[open]) { overflow: hidden; }
   width: min(760px, calc(100% - 28px));
   max-width: none;
   max-height: calc(100dvh - 32px);
+  overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid #ffffff40;
   border-radius: 26px;
@@ -150,24 +151,29 @@ body:has(#wallpaperPicker[open]) { overflow: hidden; }
   font-size: 22px;
   background: #ffffff14;
 }
-#wallpaperGrid {
+.wallpaper-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   margin: 20px 0;
 }
-#wallpaperGrid button {
+.wallpaper-grid > button, .wallpaper-item .wallpaper-choice {
+  display: block;
   position: relative;
+  width: 100%;
   overflow: hidden;
   aspect-ratio: 16 / 10;
   border-radius: 15px;
   background: #10192a;
   box-shadow: 0 0 0 1px #ffffff30;
 }
-#wallpaperGrid img { display: block; width: 100%; height: 100%; object-fit: cover; }
-#wallpaperGrid span {
+.wallpaper-grid img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.wallpaper-grid span {
   position: absolute;
   inset: auto 0 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   padding: 26px 13px 11px;
   background: linear-gradient(transparent, #010818cf);
   text-align: left;
@@ -175,8 +181,8 @@ body:has(#wallpaperPicker[open]) { overflow: hidden; }
   font-weight: 550;
   text-shadow: var(--text-shadow);
 }
-#wallpaperGrid [aria-pressed="true"] { box-shadow: 0 0 0 2px #152337, 0 0 0 4px #88caff; }
-#wallpaperGrid [aria-pressed="true"]::after {
+.wallpaper-grid [aria-pressed="true"] { box-shadow: 0 0 0 2px #152337, 0 0 0 4px #88caff; }
+.wallpaper-grid [aria-pressed="true"]::after {
   content: "✓";
   position: absolute;
   top: 10px;
@@ -187,6 +193,20 @@ body:has(#wallpaperPicker[open]) { overflow: hidden; }
   color: #175796;
   font: bold 15px/23px system-ui;
   box-shadow: 0 2px 6px #0004;
+}
+#myWallpaperTitle { margin: 0; font-size: 16px; }
+#uploadGrid { margin-top: 12px; }
+.wallpaper-item { position: relative; }
+.wallpaper-item .remove-wallpaper {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #091323cc;
+  box-shadow: inset 0 0 0 1px #ffffff47;
+  font-size: 20px;
 }
 .wallpaper-actions { border-top: 1px solid #ffffff26; padding-top: 16px; }
 .wallpaper-actions p { margin: 0; color: #d2dcec; font-size: 13px; }
@@ -204,12 +224,14 @@ body:has(#wallpaperPicker[open]) { overflow: hidden; }
 }
 @media (hover: hover) {
   #wallpaperPicker button:hover { filter: brightness(1.2); }
-  #wallpaperGrid button[aria-pressed="false"]:hover { box-shadow: 0 0 0 2px #ffffffaa; }
+  .wallpaper-item .remove-wallpaper:hover { background: #a12636; }
+  .wallpaper-grid button[aria-pressed="false"]:hover { box-shadow: 0 0 0 2px #ffffffaa; }
 }
 @media (max-width: 620px) {
   .wallpaper-sheet { padding: 16px; }
-  #wallpaperGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
-  #wallpaperGrid span { padding: 20px 10px 8px; font-size: 13px; }
+  .wallpaper-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+  .wallpaper-grid span { padding: 20px 10px 8px; font-size: 13px; }
+  .wallpaper-item .remove-wallpaper { width: 38px; height: 38px; }
   .wallpaper-actions p { font-size: 12px; }
   #uploadWallpaper { padding: 10px 13px; font-size: 13px; }
 }

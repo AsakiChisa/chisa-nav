@@ -12,41 +12,87 @@ function notify(message) {
   noticeTimer = setTimeout(() => { notice.hidden = true; }, 3400);
 }
 
-// 只保留当前图片。等事务提交后再替换页面背景，避免刷新后与预览不一致。
-export function wallpaperStore(value) {
+function readResult(request) {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open("chisa-nav-wallpaper", 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("images");
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      const tx = db.transaction("images", value === undefined ? "readonly" : "readwrite");
-      const store = tx.objectStore("images");
-      const request = value === undefined ? store.get("current")
-        : value === null ? store.delete("current") : store.put(value, "current");
-      tx.oncomplete = () => resolve(request.result);
-      tx.onabort = () => reject(tx.error);
-      db.close();
-    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+// 图片处理在事务外完成。事务内只等待 IndexedDB 请求，提交成功后再更新界面。
+async function withWallpapers(mode, action) {
+  const open = indexedDB.open("chisa-nav-wallpaper", 1);
+  open.onupgradeneeded = () => open.result.createObjectStore("images");
+  const db = await readResult(open);
+  const tx = db.transaction("images", mode);
+  db.close();
+  const committed = new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || new Error("壁纸存储操作已取消"));
+  });
+  async function run() {
+    try {
+      return await action(tx.objectStore("images"));
+    } catch (error) {
+      if (!tx.error) tx.abort();
+      throw error;
+    }
+  }
+  const [result] = await Promise.all([run(), committed]);
+  return result;
+}
+
+// current 保存内置 File 或上传图的 ID。图库只读预览，后台仍通过 wallpaperStore 取得当前图片。
+async function readCurrent(store) {
+  const current = await readResult(store.get("current"));
+  if (typeof current === "string") {
+    return { id: current, blob: await readResult(store.get("image:" + current)) };
+  }
+  return { blob: current };
+}
+
+export async function wallpaperStore() {
+  const { blob } = await withWallpapers("readonly", readCurrent);
+  return blob;
+}
+
+function saveUpload(store, name, blob, thumbnail) {
+  const id = Date.now() + "-" + crypto.getRandomValues(new Uint32Array(2)).join("-");
+  store.add(blob, "image:" + id);
+  store.add({ id, name, thumbnail }, "preview:" + id);
+  store.put(id, "current");
+  return { id, blob };
+}
+
+function encodeWallpaper(canvas, quality) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => {
+      if (blob) resolve(blob);
+      else reject(new Error("图片转换失败"));
+    }, "image/webp", quality);
   });
 }
 
 async function stillImage(file) {
   if (!/^image\/(jpeg|png|webp|avif)$/.test(file.type)) throw new Error("请选择 JPG、PNG、WebP 或 AVIF 图片");
   const image = await createImageBitmap(file);
-  // 截取静态帧，并限制超大图片的纹理开销。
-  const scale = Math.min(1, 4096 / Math.max(image.width, image.height));
+  // 复用同一静态帧生成背景和缩略图，避免打开图库时同时解码多张大图。
   const surface = document.createElement("canvas");
-  surface.width = Math.max(1, Math.round(image.width * scale));
-  surface.height = Math.max(1, Math.round(image.height * scale));
-  try {
+  function draw(maxSize) {
+    const scale = Math.min(1, maxSize / Math.max(image.width, image.height));
+    surface.width = Math.max(1, Math.round(image.width * scale));
+    surface.height = Math.max(1, Math.round(image.height * scale));
     surface.getContext("2d").drawImage(image, 0, 0, surface.width, surface.height);
+  }
+  try {
+    draw(4096);
+    const blob = await encodeWallpaper(surface, .94);
+    if (Math.max(image.width, image.height) <= 480) return { blob, thumbnail: blob };
+    draw(480);
+    return { blob, thumbnail: await encodeWallpaper(surface, .82) };
   } finally {
     image.close();
   }
-  const blob = await new Promise(resolve => surface.toBlob(resolve, "image/webp", .94));
-  if (!blob) throw new Error("图片转换失败");
-  return blob;
 }
 
 async function presetImage(id) {
@@ -66,18 +112,25 @@ function setupWallpaper(defaultUrl) {
   const picker = byId("wallpaperPicker");
   const status = byId("wallpaperStatus");
   const presets = byId("wallpaperGrid").querySelectorAll("[data-preset]");
+  const gallery = byId("myWallpapers");
+  const grid = byId("uploadGrid");
   let localUrl;
+  let activeId;
   let pending = false;
 
-  function display(blob) {
+  function display({ id, blob }) {
     if (localUrl) URL.revokeObjectURL(localUrl);
     localUrl = blob ? URL.createObjectURL(blob) : null;
     if (localUrl) root.style.setProperty("--local-wallpaper", 'url("' + localUrl + '")');
     else root.style.removeProperty("--local-wallpaper");
+    activeId = id;
+    for (const choice of grid.querySelectorAll("[data-upload-id]")) {
+      choice.setAttribute("aria-pressed", String(choice.dataset.uploadId === id));
+    }
     restore.disabled = !localUrl;
     for (const button of presets) {
-      const id = button.dataset.preset;
-      button.setAttribute("aria-pressed", String(blob ? blob.name === id + ".webp" : id === "default"));
+      const preset = button.dataset.preset;
+      button.setAttribute("aria-pressed", String(blob ? blob.name === preset + ".webp" : preset === "default"));
     }
   }
 
@@ -86,18 +139,29 @@ function setupWallpaper(defaultUrl) {
     else notify(message);
   }
 
-  async function replace(source) {
+  async function replace({ file, preset, uploadId }) {
     if (pending) return report("正在处理壁纸，请稍候");
     pending = true;
     status.textContent = "正在切换壁纸…";
     try {
-      let blob = null;
-      if (typeof source !== "string") blob = await stillImage(source);
-      else if (source !== "default") blob = await presetImage(source);
-      await wallpaperStore(blob);
-      display(blob);
+      await ready;
+      const upload = file && await stillImage(file);
+      const builtin = preset && preset !== "default" ? await presetImage(preset) : null;
+      const selected = await withWallpapers("readwrite", async store => {
+        if (upload) return saveUpload(store, file.name, upload.blob, upload.thumbnail);
+        if (uploadId) {
+          const blob = await readResult(store.get("image:" + uploadId));
+          if (!blob) throw new Error("找不到本地壁纸");
+          store.put(uploadId, "current");
+          return { id: uploadId, blob };
+        }
+        if (builtin) store.put(builtin, "current");
+        else store.delete("current");
+        return { blob: builtin };
+      });
+      display(selected);
       picker.close();
-      notify(blob ? "静态壁纸已保存在本机" : "已恢复默认壁纸");
+      notify(selected.blob ? "静态壁纸已保存在本机" : "已恢复默认壁纸");
     } catch (error) {
       console.warn("本地壁纸更新失败", error);
       report("壁纸未更改，请检查图片、网络或浏览器存储空间");
@@ -106,22 +170,97 @@ function setupWallpaper(defaultUrl) {
     }
   }
 
-  function openPicker() {
+  async function removeUpload({ id, name }, item) {
+    if (pending) return report("正在处理壁纸，请稍候");
+    const hint = id === activeId ? "删除后将恢复默认壁纸。" : "";
+    if (!window.confirm("从本机删除壁纸「" + name + "」？" + hint)) return;
+    pending = true;
+    try {
+      // 在同一事务内判断当前选择，避免同时打开多个标签页时误清除其他壁纸。
+      const current = await withWallpapers("readwrite", async store => {
+        const selected = await readCurrent(store);
+        store.delete("image:" + id);
+        store.delete("preview:" + id);
+        if (selected.id !== id) return selected;
+        store.delete("current");
+        return {};
+      });
+      display(current);
+      URL.revokeObjectURL(item.querySelector("img").src);
+      item.remove();
+      gallery.hidden = !grid.childElementCount;
+      status.textContent = "";
+    } catch (error) {
+      console.warn("删除本地壁纸失败", error);
+      report("壁纸删除失败，请重试");
+    } finally {
+      pending = false;
+    }
+  }
+
+  function addUpload(upload) {
+    const item = document.createElement("div");
+    item.className = "wallpaper-item";
+    const choice = document.createElement("button");
+    choice.type = "button";
+    choice.className = "wallpaper-choice";
+    choice.dataset.uploadId = upload.id;
+    choice.setAttribute("aria-pressed", String(activeId === upload.id));
+    const image = document.createElement("img");
+    image.alt = "";
+    image.loading = "lazy";
+    image.src = URL.createObjectURL(upload.thumbnail);
+    const label = document.createElement("span");
+    label.textContent = upload.name;
+    choice.append(image, label);
+    choice.addEventListener("click", () => replace({ uploadId: upload.id }));
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove-wallpaper";
+    remove.title = "删除壁纸";
+    remove.setAttribute("aria-label", "删除 " + upload.name);
+    remove.textContent = "×";
+    remove.addEventListener("click", () => removeUpload(upload, item));
+    item.append(choice, remove);
+    grid.append(item);
+  }
+
+  function clearUploads() {
+    for (const image of grid.querySelectorAll("img")) URL.revokeObjectURL(image.src);
+    grid.replaceChildren();
+    gallery.hidden = true;
+  }
+
+  async function openPicker() {
     for (const button of presets) {
       const image = button.querySelector("img");
       if (!image.src) image.src = button.dataset.preset === "default" && defaultUrl ? defaultUrl : image.dataset.src;
     }
     status.textContent = pending ? "正在切换壁纸…" : "";
     picker.showModal();
+    try {
+      await ready;
+      const previews = await withWallpapers("readonly", store =>
+        readResult(store.getAll(IDBKeyRange.bound("preview:", "preview:\uffff"))));
+      if (!picker.open) return;
+      clearUploads();
+      for (const preview of previews.reverse()) addUpload(preview);
+      gallery.hidden = !previews.length;
+    } catch (error) {
+      console.warn("读取本地壁纸列表失败", error);
+      report("无法读取已上传的壁纸，请检查浏览器存储权限");
+    }
   }
 
+  picker.addEventListener("close", clearUploads);
   for (const button of document.querySelectorAll("[data-wallpaper]")) {
     button.addEventListener("click", openPicker);
   }
   for (const button of presets) {
     button.addEventListener("click", () => {
       if (button.getAttribute("aria-pressed") === "true" && !pending) return picker.close();
-      replace(button.dataset.preset);
+      replace({ preset: button.dataset.preset });
     });
   }
   // 弹窗内的按键和点击不触发首页搜索，也不关闭底层的调节面板或时钟。
@@ -133,22 +272,34 @@ function setupWallpaper(defaultUrl) {
   byId("closeWallpaper").addEventListener("click", () => picker.close());
   byId("uploadWallpaper").addEventListener("click", () => input.click());
   input.addEventListener("change", () => {
-    if (input.files.length) replace(input.files[0]);
+    if (input.files.length) replace({ file: input.files[0] });
     input.value = "";
   });
-  restore.addEventListener("click", () => replace("default"));
+  restore.addEventListener("click", () => replace({ preset: "default" }));
   document.addEventListener("dragover", (event) => {
     if (event.dataTransfer.types.includes("Files")) event.preventDefault();
   });
   document.addEventListener("drop", (event) => {
     if (!event.dataTransfer.files.length) return;
     event.preventDefault();
-    replace(event.dataTransfer.files[0]);
+    replace({ file: event.dataTransfer.files[0] });
   });
   restore.disabled = true;
-  wallpaperStore().then(display).catch((error) => {
-    console.warn("无法读取本地壁纸，使用默认图片", error);
-    display(null);
+  const ready = withWallpapers("readwrite", async store => {
+    const selected = await readCurrent(store);
+    // 旧版上传图是无文件名的 Blob，内置图是 File。首次使用时保留尚未被覆盖的上传图。
+    const { id, blob } = selected;
+    if (blob && !id && !blob.name) {
+      // 先显示旧图，即使转存失败也保留原来的背景。
+      display(selected);
+      return saveUpload(store, "原有壁纸", blob, blob);
+    }
+    return selected;
+  }).then(display);
+  // 保留 ready 的失败状态，防止后续切换覆盖未转存的旧图。
+  ready.catch((error) => {
+    console.warn("初始化本地壁纸失败", error);
+    report("本地壁纸暂不可用，请检查浏览器存储空间后刷新");
   });
 }
 
